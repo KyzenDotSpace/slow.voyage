@@ -6,6 +6,7 @@ import groundDetailUrl from '../assets/ground-detail.avif'
 import albedoUrl from '../assets/rock-albedo.avif'
 import normalUrl from '../assets/rock-normal.avif'
 import { expectArrival } from './arrivals'
+import { firstCopyFor, loadFull, readyToSend, sendInstead, sharpenLater } from './first-look'
 import { sharpness } from './graphics'
 import { lighter } from './slow-link'
 import { loadImage } from './steady-load'
@@ -26,12 +27,23 @@ export function loadSurfaceTexture(url: string, colorSpace: THREE.ColorSpace) {
   texture.magFilter = THREE.LinearFilter
   texture.minFilter = THREE.LinearMipmapLinearFilter
   texture.anisotropy = sharpness(8)
-  const ready = expectArrival(
-    loadImage(lighter(url)).then((image) => {
-      texture.image = image
-      texture.needsUpdate = true
-    }),
-  )
+  const show = (image: HTMLImageElement) => {
+    texture.image = image
+    texture.needsUpdate = true
+  }
+  const first = firstCopyFor(url)
+  const ready = expectArrival(loadImage(first ?? lighter(url)).then(show))
+  if (first)
+    sharpenLater(async () => {
+      const image = await loadFull(url)
+      const unpacked = await readyToSend(url)
+      return () => {
+        texture.dispose()
+        show(image)
+        sendInstead(texture, unpacked)
+        return texture
+      }
+    })
   return { texture, ready }
 }
 

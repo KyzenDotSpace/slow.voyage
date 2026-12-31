@@ -130,6 +130,12 @@ float fieldGrainKept(vec2 p, vec2 perMetre, float from) {
   float kept = fieldKept(fieldFoot, from);
   return kept > 0.0 ? mix(0.5, fieldGrainAt(p, perMetre), kept) : 0.5;
 }
+float fieldGrainSmooth(vec2 p, vec2 perMetre, float from) {
+  float kept = fieldKept(fieldFoot, from);
+  vec2 turned = fieldTurn * p + originCarry(fieldTurn * perMetre / ${size}) * ${size};
+  vec2 inside = fract(turned);
+  return kept > 0.0 ? mix(0.5, textureLod(fieldNoiseMap, (turned - inside + inside * inside * (3.0 - 2.0 * inside) + 0.5) / ${size}, 0.0).r, kept) : 0.5;
+}
 float fieldCoarseKept(vec2 p, vec2 perMetre, float from) {
   float kept = fieldKept(fieldFoot, from);
   return kept > 0.0 ? mix(${(coarse[1] / 2).toFixed(2)}, fieldCoarseAt(p, perMetre), kept) : ${(coarse[1] / 2).toFixed(2)};

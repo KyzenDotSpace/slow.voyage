@@ -14,8 +14,9 @@ const manifest: StartManifest = {
     ['leaf.webp', 30000],
     ['ultra.js', 40000],
     ['light.webp', 8000],
+    ['first.avif', 9000],
   ],
-  scenes: [[8, 0, -1, 5, 0, 10, 6, 0, -1, 7, 0, -1, 4, 1, -1, 3, 5, -1]],
+  scenes: [[8, 0, -1, -1, 5, 0, 10, 11, 6, 0, -1, -1, 7, 0, -1, -1, 4, 1, -1, -1, 3, 5, -1, -1]],
   files: { 'alpine/summer': 0 },
   shell: [0, 1, 2],
   ultra: 9,
@@ -40,7 +41,7 @@ interface Link {
   onload: () => void
 }
 
-function visit({ link = '4g', streams = true } = {}) {
+function visit({ link = '4g', streams = true, known = false } = {}) {
   const asked: Link[] = []
   const workers: string[] = []
   const feeds = new Map<string, (bytes: number, done?: boolean) => void>()
@@ -53,6 +54,7 @@ function visit({ link = '4g', streams = true } = {}) {
       hardwareConcurrency: 8,
       deviceMemory: 8,
       ...(streams ? { userAgentData: { mobile: false } } : {}),
+      ...(known ? { serviceWorker: { controller: {} } } : {}),
     },
     matchMedia: () => ({ matches: false }),
     document: {
@@ -120,7 +122,7 @@ test('a fast link asks for the whole scene at once while the last code still arr
     'car.glb',
     'boulder.glb',
     'leaf.webp',
-    'grass.webp',
+    'first.avif',
     'rock.webp',
     'bark.webp',
   ])
@@ -152,6 +154,19 @@ test('a slow link waits for the code, keeps four lanes and takes the light pictu
   for (const link of page.asked) link.onload()
   expect(names(page.asked)).toContain('light.webp')
   expect(names(page.asked)).not.toContain('grass.webp')
+  expect(names(page.asked)).not.toContain('first.avif')
+})
+
+test('a first visit takes the half-size pictures, a known visitor the full ones it holds', () => {
+  const scene = (known: boolean) => {
+    const page = visit({ known })
+    page.land('ground.js', 'index.js', 'routes.js')
+    return names(page.asked)
+  }
+  expect(scene(false)).toContain('first.avif')
+  expect(scene(false)).not.toContain('grass.webp')
+  expect(scene(true)).toContain('grass.webp')
+  expect(scene(true)).not.toContain('first.avif')
 })
 
 test('a browser that cannot follow streams opens the scene when one code file is left', () => {

@@ -155,11 +155,11 @@ test('a chosen text names nothing it does not declare and passes on only what it
 
 const ceilings: Record<Landscape, number> = {
   highlands: 42600,
-  alpine: 37600,
+  alpine: 39000,
   desert: 33700,
   forest: 35400,
   canyon: 37700,
-  fjord: 47200,
+  fjord: 48600,
   jungle: 32400,
 }
 

@@ -25,6 +25,7 @@ import {
   paleTones,
 } from './dry-leaves'
 import { farGround, farGroundShader } from './far-ground'
+import { firstCopyFor, framePacer, loadFull, sharpenLater } from './first-look'
 import { sharpness } from './graphics'
 import { hazeByVertex, lightMatte, shadeByVertex, skipSun } from './leaf-light'
 import {
@@ -47,8 +48,9 @@ import {
 import { calmTint, seasonTone, stockDust, stockLeaves, vary } from './leafage'
 import { type Leafage, type Scene, treeSlots } from './scenes/scene'
 import { storage } from './settings'
+import { shrubClumpChunk, shrubWholeChunk } from './shrub-clumps'
 import { leafCut, shrubStems, stemChunk, stemGeometry, stemLook } from './shrub-stems'
-import { lighter } from './slow-link'
+import { firstCopyOf, lighter } from './slow-link'
 import { loadImage } from './steady-load'
 import { shadeTerrain } from './terrain-light'
 import { stepFrom, takesStep } from './tree-cards'
@@ -566,8 +568,9 @@ function patch(x: number, y: number, grain = 3) {
 }
 
 export const snowReach = 5
+const photoBand = 64
 
-function drawPhoto(
+function* drawPhoto(
   context: CanvasRenderingContext2D,
   photo: CanvasImageSource,
   left: number,
@@ -578,19 +581,33 @@ function drawPhoto(
   bare = false,
   turn: readonly [number, number] = stockTurn,
 ) {
-  const reach = Math.max(1, Math.round((snowReach * tileSize) / atlasTile.full))
   context.drawImage(photo, left, top, tileSize, tileSize)
   if (season === 'summer') return
   const image = context.getImageData(left, top, tileSize, tileSize)
-  const data = image.data
-  for (let y = 0; y < tileSize; y++)
+  yield* recolour(image, 0, 0, variant, season, tileSize, bare, turn)
+  context.putImageData(image, left, top)
+}
+
+export function* recolour(
+  { data, width }: Pick<ImageData, 'data' | 'width'>,
+  left: number,
+  top: number,
+  variant: number,
+  season: Season,
+  tileSize: number,
+  bare: boolean,
+  turn: readonly [number, number] = stockTurn,
+) {
+  const reach = Math.max(1, Math.round((snowReach * tileSize) / atlasTile.full))
+  for (let y = 0; y < tileSize; y++) {
+    if (y % photoBand === photoBand - 1) yield
     for (let x = 0; x < tileSize; x++) {
-      const index = (y * tileSize + x) * 4
+      const index = ((top + y) * width + left + x) * 4
       if ((data[index + 3] ?? 0) === 0) continue
       const red = data[index] ?? 0
       const green = data[index + 1] ?? 0
       const blue = data[index + 2] ?? 0
-      const open = y < reach || (data[index + 3 - reach * tileSize * 4] ?? 0) < 60
+      const open = y < reach || (data[index + 3 - reach * width * 4] ?? 0) < 60
       const colour =
         season === 'autumn'
           ? variant === evergreenTile
@@ -611,11 +628,16 @@ function drawPhoto(
       data[index + 1] = colour[1]
       data[index + 2] = colour[2]
     }
-  context.putImageData(image, left, top)
+  }
 }
 
-export const atlasTile = { full: 768, coarse: 256 }
+export const atlasTile = { full: 768, first: 384, coarse: 256 }
 const tileBleed = 1.5
+
+function tileCorner(variant: number, tile: number) {
+  const row = atlasRows - 1 - Math.floor(variant / atlasColumns)
+  return [(variant % atlasColumns) * tile, row * tile] as const
+}
 
 export function atlasShift(variant: number) {
   return [(variant % atlasColumns) / atlasColumns, Math.floor(variant / atlasColumns) / atlasRows]
@@ -912,6 +934,8 @@ transformed.xz+=flex*flex*vec2(dot(normalize(instanceMatrix[0].xyz),breeze),dot(
       )
   }
   tile: number
+  private small: boolean
+  private paints = 0
   constructor(
     season: Season,
     coarse = false,
@@ -919,7 +943,9 @@ transformed.xz+=flex*flex*vec2(dot(normalize(instanceMatrix[0].xyz),breeze),dot(
   ) {
     shadeClouds()
     shadeTerrain()
-    this.tile = coarse ? atlasTile.coarse : atlasTile.full
+    this.small = !coarse && firstCopyFor(treePhotos[0] ?? '') !== null
+    this.tile = coarse ? atlasTile.coarse : this.small ? atlasTile.first : atlasTile.full
+    if (this.small) sharpenLater(() => this.sharpened())
     if (coarse) this.hug.leafGrain.value = hugLayout.grain.coarse
     this.season = season
     this.ready = Promise.resolve()
@@ -972,6 +998,7 @@ foliageUnit = crownUnit;
 foliageKind = crownKind;
 foliageStand = standWood;
 #ifdef USE_INSTANCING
+${shrubWholeChunk}
 foliagePhase = fract((instanceMatrix[3].xz + treeShift) * vec2(0.137, 0.291));
 foliageWide = smoothstep(${crownRag.holeWide[0].toFixed(2)}, ${crownRag.holeWide[1].toFixed(2)}, crownScale.x / crownScale.y) * ${crownRag.hole.toFixed(2)};
 #else
@@ -1013,7 +1040,7 @@ float crownRise = smoothstep(0.24, 0.48, foliageUv.y);
 float crownWeight = crownRise * foliageFull;
 float crownRim = clamp(dot(foliageNormal, foliageNormal) - foliageUnit.y * foliageUnit.y * foliageSquash, 0.0, 1.0);
 vec3 crownNormal = foliageNormal + normalize(vViewPosition) * (sqrt(1.0 - crownRim) + 0.05);
-crownNormal = normalize(crownNormal);
+crownNormal = normalize(normalize(crownNormal) + shrubTurn);
 if (crownWeight < 0.999) {
 float boleLeaf = max(foliageLeaf, foliageTurned);
 if (boleLeaf < 1.0 && (foliageKind < 1.5 || foliageKind > 3.5)) normal = normalize(mix(boleNormal(foliageNormal, normalize(vViewPosition), viewMatrix[1].xyz, mix(${boleRound.toFixed(1)}, 1.0, crownRise)), normal, boleLeaf));
@@ -1067,7 +1094,7 @@ diffuseColor.rgb = mix(foliageBark, foliageGraded, max(foliageLeaf, foliageTurne
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <alphatest_fragment>',
-        `${woodFillChunk}\n${stemChunk}\n#ifdef USE_ALPHATEST\nfloat foliageAlpha = mix(alphaTest, 0.28, foliageFar);\n#ifdef ALPHA_TO_COVERAGE\ndiffuseColor.a = clamp((diffuseColor.a - foliageAlpha) / max(fwidth(diffuseColor.a), 1e-4) + 0.5, 0.0, 1.0);\nif (diffuseColor.a <= 0.0) discard;\n#else\nif (diffuseColor.a < foliageAlpha) discard;\n#endif\n#endif\nfloat clusterRim = length(foliageCluster);\nif (clusterRim > 0.001) {\nif (foliageFull < 0.5) discard;\n${crownGrainChunk}\n}\n${crownRagChunk}\nfloat foliageDither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));\nif (foliageShown < foliageDither) discard;`,
+        `${woodFillChunk}\n${stemChunk}\n#ifdef USE_ALPHATEST\nfloat foliageAlpha = mix(alphaTest, 0.28, foliageFar);\n#ifdef ALPHA_TO_COVERAGE\ndiffuseColor.a = clamp((diffuseColor.a - foliageAlpha) / max(fwidth(diffuseColor.a), 1e-4) + 0.5, 0.0, 1.0);\nif (diffuseColor.a <= 0.0) discard;\n#else\nif (diffuseColor.a < foliageAlpha) discard;\n#endif\n#endif\nfloat clusterRim = length(foliageCluster);\nif (clusterRim > 0.001) {\nif (foliageFull < 0.5) discard;\n${crownGrainChunk}\n}\n${crownRagChunk}\n${shrubClumpChunk}\nfloat foliageDither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));\nif (foliageShown < foliageDither) discard;`,
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <opaque_fragment>',
@@ -1323,6 +1350,9 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
     const dust = leafage?.dust ?? stockDust
     this.dust.dustCover.value = dust.cover
   }
+  private fetch(url: string) {
+    return loadImage((this.small ? firstCopyFor(url) : null) ?? lighter(url))
+  }
   private fetchStock() {
     const wanted = treeSlots.flatMap((slot, variant) => {
       const picture = this.pictures?.[slot]
@@ -1333,7 +1363,7 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
     for (const variant of wanted) this.stock.add(variant)
     const loading = Promise.all(
       wanted.map((variant) =>
-        loadImage(lighter(treePhotos[variant] ?? '')).then(
+        this.fetch(treePhotos[variant] ?? '').then(
           (image) => {
             this.photos[variant] = image
           },
@@ -1354,7 +1384,7 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
     for (const url of wanted) this.requested.add(url)
     const loading = Promise.all(
       wanted.map((url) =>
-        loadImage(lighter(url)).then(
+        this.fetch(url).then(
           (image) => {
             this.own.set(url, image)
           },
@@ -1399,7 +1429,7 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
     this.bareLoading = Promise.all(
       bareTreePhotos.map((url, index) =>
         url
-          ? loadImage(lighter(url)).then(
+          ? this.fetch(url).then(
               (image) => {
                 this.bare[index] = image
               },
@@ -1412,7 +1442,7 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
     return this.bareLoading
   }
   private probe: CanvasRenderingContext2D | null = null
-  private measureBole(left: number, top: number, tileSize: number) {
+  private measureBole(canvas: HTMLCanvasElement, left: number, top: number, tileSize: number) {
     const size = boleLayout.probe
     if (!this.probe) {
       const canvas = document.createElement('canvas')
@@ -1422,8 +1452,122 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
     }
     if (!this.probe) return null
     this.probe.clearRect(0, 0, size, size)
-    this.probe.drawImage(this.canvas, left, top, tileSize, tileSize, 0, 0, size, size)
+    this.probe.drawImage(canvas, left, top, tileSize, tileSize, 0, 0, size, size)
     return crownBase(this.probe.getImageData(0, 0, size, size).data, size, size)
+  }
+  private shown(variant: number, season: Season) {
+    const picture = this.pictures?.[treeSlots[variant] ?? 'broadleaf']
+    const own = picture ? this.own.get(picture.leafed) : null
+    const leafless =
+      season === 'winter' && variant !== evergreenTile && (!own || picture?.bare !== undefined)
+    const ownBare = own && leafless ? this.own.get(picture?.bare ?? '') : null
+    const photo = own ? (ownBare ?? own) : leafless ? this.bare[variant] : this.photos[variant]
+    const source = own
+      ? ownBare
+        ? picture?.bare
+        : picture?.leafed
+      : leafless
+        ? bareTreePhotos[variant]
+        : treePhotos[variant]
+    return { source, photo, leafless, turn: own ? picture?.turn : undefined }
+  }
+  private *paintTile(
+    context: CanvasRenderingContext2D,
+    variant: number,
+    season: Season,
+    tileSize: number,
+    photo: HTMLImageElement | null | undefined,
+  ) {
+    const { leafless, turn } = this.shown(variant, season)
+    const [left, top] = tileCorner(variant, tileSize)
+    if (photo)
+      yield* drawPhoto(context, photo, left, top, variant, season, tileSize, leafless, turn)
+    else {
+      context.save()
+      context.translate(left, top)
+      context.scale(tileSize / paintSize, tileSize / paintSize)
+      drawTree(context, variant, season)
+      context.restore()
+    }
+    this.hem(context, variant, tileSize)
+  }
+  private hem(context: CanvasRenderingContext2D, variant: number, tileSize: number) {
+    const [left, top] = tileCorner(variant, tileSize)
+    const shrub = !boleLayout.kinds.includes(variant as (typeof boleLayout.kinds)[number])
+    if (shrub && hangsLow(this.outlines[variant] ?? null, leafCut))
+      hangLeaves(context, left, top, tileSize, hemLine(random(8111 + variant), leafCut))
+  }
+  private async sharpened(): Promise<() => THREE.Texture | null> {
+    await this.ready
+    const { paints, season } = this
+    const full = new Map<HTMLImageElement, HTMLImageElement>()
+    await Promise.all(
+      treeSlots.map(async (_, variant) => {
+        const { source, photo } = this.shown(variant, season)
+        if (photo && source) full.set(photo, await loadFull(source))
+      }),
+    )
+    const canvas = document.createElement('canvas')
+    canvas.width = atlasTile.full * atlasColumns
+    canvas.height = atlasTile.full * atlasRows
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('Foliage canvas is unavailable')
+    const tile = atlasTile.full
+    const boles = this.boles.value.clone()
+    const pace = framePacer()
+    const shown = treeSlots.map((_, variant) => {
+      const { photo, ...rest } = this.shown(variant, season)
+      return { ...rest, sharp: photo && (full.get(photo) ?? photo) }
+    })
+    const current = () => paints === this.paints
+    for (const [variant, { sharp }] of shown.entries()) {
+      await pace(true)
+      if (sharp) context.drawImage(sharp, ...tileCorner(variant, tile), tile, tile)
+      else for (const _ of this.paintTile(context, variant, season, tile, null)) await pace()
+    }
+    if (season !== 'summer' && current()) {
+      await pace(true)
+      const whole = context.getImageData(0, 0, canvas.width, canvas.height)
+      for (const [variant, { sharp, leafless, turn }] of shown.entries()) {
+        if (!sharp || !current()) continue
+        const [left, top] = tileCorner(variant, tile)
+        await pace(true)
+        const strips = recolour(whole, left, top, variant, season, tile, leafless, turn)
+        for (const _ of strips) await pace()
+        await pace(true)
+        context.putImageData(whole, 0, 0, left, top, tile, tile)
+      }
+    }
+    for (const [variant, { sharp }] of shown.entries()) {
+      await pace()
+      if (sharp) this.hem(context, variant, tile)
+    }
+    await pace(true)
+    for (const [slot, variant] of boleLayout.kinds.entries()) {
+      const { sharp, source } = shown[variant] ?? {}
+      if (!sharp || !source) continue
+      const measure = () => this.measureBole(canvas, ...tileCorner(variant, tile), tile)
+      boles.setComponent(slot, this.notes.measured(boleKey(lighter(source), tile, season), measure))
+    }
+    this.notes.save()
+    return () => {
+      if (paints !== this.paints) return null
+      const sharp = <Key>(held: Map<Key, HTMLImageElement | null>) => {
+        for (const [key, image] of held) if (image) held.set(key, full.get(image) ?? image)
+      }
+      sharp(this.own)
+      this.photos = this.photos.map((image) => (image ? (full.get(image) ?? image) : image))
+      this.bare = this.bare.map((image) => (image ? (full.get(image) ?? image) : image))
+      this.small = false
+      this.tile = tile
+      this.canvas = canvas
+      this.boles.value.copy(boles)
+      this.layFarCard()
+      this.texture.dispose()
+      this.texture.image = canvas
+      this.texture.needsUpdate = true
+      return this.texture
+    }
   }
   update(season: Season) {
     clearTimeout(this.waiting)
@@ -1437,52 +1581,20 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
     const context = this.canvas.getContext('2d')
     if (!context) throw new Error('Foliage canvas is unavailable')
     context.clearRect(0, 0, this.canvas.width, this.canvas.height)
+    this.paints++
     for (let variant = 0; variant < 6; variant++) {
-      const tileSize = this.tile
-      const left = (variant % atlasColumns) * tileSize
-      const top = (atlasRows - 1 - Math.floor(variant / atlasColumns)) * tileSize
-      const picture = this.pictures?.[treeSlots[variant] ?? 'broadleaf']
-      const own = picture ? this.own.get(picture.leafed) : null
-      const leafless =
-        season === 'winter' && variant !== evergreenTile && (!own || picture?.bare !== undefined)
-      const ownBare = own && leafless ? this.own.get(picture?.bare ?? '') : null
-      const photo = own ? (ownBare ?? own) : leafless ? this.bare[variant] : this.photos[variant]
-      const source = own
-        ? ownBare
-          ? picture?.bare
-          : picture?.leafed
-        : leafless
-          ? bareTreePhotos[variant]
-          : treePhotos[variant]
+      const { source, photo } = this.shown(variant, season)
       this.outlines[variant] = photo ? pictureOutline(source) : null
-      if (photo)
-        drawPhoto(
-          context,
-          photo,
-          left,
-          top,
-          variant,
-          season,
-          tileSize,
-          leafless,
-          own ? picture?.turn : undefined,
-        )
-      else {
-        context.save()
-        context.translate(left, top)
-        context.scale(tileSize / paintSize, tileSize / paintSize)
-        drawTree(context, variant, season)
-        context.restore()
-      }
+      for (const _ of this.paintTile(context, variant, season, this.tile, photo));
       const slot = boleLayout.kinds.indexOf(variant as (typeof boleLayout.kinds)[number])
-      if (slot < 0 && hangsLow(this.outlines[variant] ?? null, leafCut))
-        hangLeaves(context, left, top, tileSize, hemLine(random(8111 + variant), leafCut))
       if (slot < 0) continue
-      const measure = () => this.measureBole(left, top, tileSize)
+      const [left, top] = tileCorner(variant, this.tile)
+      const measure = () => this.measureBole(this.canvas, left, top, this.tile)
+      const url = source && ((this.small ? firstCopyOf(source) : null) ?? lighter(source))
       this.boles.value.setComponent(
         slot,
-        photo && source
-          ? this.notes.measured(boleKey(lighter(source), tileSize, season), measure)
+        photo && url
+          ? this.notes.measured(boleKey(url, this.tile, season), measure)
           : (measure() ?? 0),
       )
     }

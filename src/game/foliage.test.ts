@@ -33,6 +33,7 @@ import {
   leafShare,
   leafy,
   plantTint,
+  recolour,
   snowDusted,
   stockTurn,
   treePhotos,
@@ -697,4 +698,34 @@ test('the grains that cut crown rims stay as wide as a pixel, so a far rim is ra
   }
   expect(crownGrainChunk).toContain(`vMapUv * ${crownGrain.cells.toFixed(1)}`)
   expect(crownGrainChunk).toContain('fract(clusterLevel)')
+})
+
+test('a tree tile gets the same colours inside the whole atlas as on its own', () => {
+  const size = 24
+  const atlas = { width: size * 2, data: new Uint8ClampedArray(size * size * 6 * 4) }
+  let roll = 7
+  for (let at = 0; at < atlas.data.length; at++) {
+    roll = (Math.imul(roll, 1103515245) + 12345) >>> 0
+    atlas.data[at] = at % 4 === 3 && roll % 3 === 0 ? 0 : (roll >>> 16) & 255
+  }
+  for (const season of ['autumn', 'winter'] as const) {
+    const [left, top] = [size, size]
+    const whole = { width: atlas.width, data: atlas.data.slice() }
+    const alone = { width: size, data: new Uint8ClampedArray(size * size * 4) }
+    for (let y = 0; y < size; y++) {
+      const from = ((top + y) * atlas.width + left) * 4
+      alone.data.set(atlas.data.subarray(from, from + size * 4), y * size * 4)
+    }
+    for (const _ of recolour(whole, left, top, 1, season, size, false));
+    for (const _ of recolour(alone, 0, 0, 1, season, size, false));
+    for (let at = 0; at < whole.data.length; at += 4) {
+      const x = ((at / 4) % atlas.width) - left
+      const y = Math.floor(at / 4 / atlas.width) - top
+      const inside = x >= 0 && x < size && y >= 0 && y < size
+      const other = inside ? alone.data : atlas.data
+      const place = inside ? (y * size + x) * 4 : at
+      expect(whole.data.slice(at, at + 4)).toEqual(other.slice(place, place + 4))
+    }
+    expect(whole.data).not.toEqual(atlas.data)
+  }
 })

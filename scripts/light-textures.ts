@@ -4,7 +4,8 @@ import sharp from 'sharp'
 import type { Plugin } from 'vite'
 
 export const lightScale = { road: 0.5, other: 0.25 } as const
-const wanted = /\.(avif|webp)\?light$/
+export const firstPicture = { scale: 0.5, quality: 50 } as const
+const wanted = /\.(avif|webp)\?(light|first)$/
 
 export function lightScaleFor(file: string) {
   return basename(file).startsWith('asphalt-') ? lightScale.road : lightScale.other
@@ -18,6 +19,24 @@ export async function lighten(source: Uint8Array, scale: number) {
     .toBuffer()
 }
 
+export const hasFirstCopy = (file: string) => file.endsWith('.avif')
+
+export async function firstCopy(source: Uint8Array) {
+  const { width = 0 } = await sharp(source).metadata()
+  return sharp(source)
+    .resize(Math.round(width * firstPicture.scale))
+    .avif({ quality: firstPicture.quality, effort: 6, chromaSubsampling: '4:4:4' })
+    .toBuffer()
+}
+
+const kinds = {
+  light: {
+    type: 'webp',
+    make: (source: Uint8Array, file: string) => lighten(source, lightScaleFor(file)),
+  },
+  first: { type: 'avif', make: firstCopy },
+}
+
 export function lightTextures(): Plugin {
   let serving = false
   return {
@@ -27,15 +46,17 @@ export function lightTextures(): Plugin {
       serving = config.command === 'serve'
     },
     async load(id) {
-      if (!wanted.test(id)) return null
-      const file = id.slice(0, -'?light'.length)
-      const light = await lighten(await readFile(file), lightScaleFor(file))
+      const name = wanted.exec(id)?.[2] as keyof typeof kinds | undefined
+      if (!name) return null
+      const file = id.slice(0, -name.length - 1)
+      const { type, make } = kinds[name]
+      const small = await make(await readFile(file), file)
       if (serving)
-        return `export default ${JSON.stringify(`data:image/webp;base64,${light.toString('base64')}`)}`
+        return `export default ${JSON.stringify(`data:image/${type};base64,${small.toString('base64')}`)}`
       const reference = this.emitFile({
         type: 'asset',
-        name: basename(file).replace(/\.\w+$/, '-light.webp'),
-        source: light,
+        name: basename(file).replace(/\.\w+$/, `-${name}.${type}`),
+        source: small,
       })
       return `export default import.meta.ROLLUP_FILE_URL_${reference}`
     },

@@ -4,6 +4,7 @@ import { FarMaterial, type FarView, farKey, farTraits } from './far-tiles'
 import { fieldNoiseLayout, fieldNoisePixels } from './field-noise'
 import { MeadowMaterial, nearGround } from './ground'
 import type { Landscape } from './landscapes'
+import { packedLook } from './packed-ground'
 import { chunked, preprocessed, type Sampler, shaderProbe } from './shader-probe'
 import { snowCover } from './snow'
 import { defaults, type Settings } from './world'
@@ -145,7 +146,7 @@ const samplers = {
   map: flat(grain),
   bumpMap: flat(grain),
   fieldNoiseMap: noise(defaults.seed),
-  fieldDetailMap: flat(0.6129),
+  fieldDetailMap: { name: 'detail', read: () => [...packedLook.mean, 1] },
   fieldRockMap: { name: 'relief', read: () => [0.4998, 0.502, 0.9752, 1] },
   fieldRockColorMap: { name: 'rock', read: () => [0.2311, 0.147, 0.0838, 1] },
   fieldStoneMap: flat(0.25),

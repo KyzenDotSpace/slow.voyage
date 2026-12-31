@@ -1,4 +1,5 @@
 import type { Landscape } from './landscapes'
+import { faced, packedLook, packedRead, packedWide, smooth } from './packed-ground'
 
 interface SlopeCover {
   grass: readonly [number, number, number]
@@ -15,11 +16,21 @@ interface SlopeCover {
 
 export const slopeLook = {
   tuft: { gain: 2.4, mean: 0.6129 },
-  lean: 0.03,
   foot: 0.035,
   shade: 0.4,
-  relief: 40,
-  reach: [22, 40, 50, 90],
+  tear: { heath: 0.42, slab: 0.4 },
+  relief: {
+    swell: 0.9,
+    fold: 0.34,
+    heath: 0.4,
+    stone: 0.3,
+    tuft: 0.22,
+    settle: [0.11, 0.35],
+    near: [10, 26],
+    far: [150, 260],
+  },
+  torn: { edge: [0.3, 0.7], tear: 0.9 },
+  tread: { rise: 1.15, bend: 3.2, steep: [0.1, 0.22, 0.5, 0.64], dark: 0.3, step: 0.12 },
   shore: { weed: [0.35, 0.65], stone: [0.7, 1.1], tone: [0.03, 0.029, 0.011] },
 } as const
 
@@ -33,10 +44,10 @@ export const slopeCovers = {
     turf: { edge: [0.41, 0.54], steep: [0.52, 0.67] },
   },
   alpine: {
-    grass: [1.0, 0.95, 0.64],
-    heath: { edge: [0.52, 0.66], tone: [0.32, 0.56, 0.27], share: 0.8 },
+    grass: [1.21, 0.955, 0.72],
+    heath: { edge: [0.55, 0.62], tone: [0.4, 0.5, 0.26], share: 0.85 },
     fern: { edge: [0.53, 0.59], tone: [0.68, 0.84, 0.55] },
-    slab: { edge: [0.56, 0.7], lean: [0.16, 0.5], tone: [1.5, 1.46, 1.34] },
+    slab: { edge: [0.59, 0.64], lean: [0.12, 0.42], tone: [1.4, 1.36, 1.24] },
     straw: 0.4,
     turf: { edge: [0.4, 0.52], steep: [0.46, 0.62] },
   },
@@ -103,45 +114,57 @@ function turf(text: string, mixed: string) {
   return swapped(text, `${mixed}, rockBlend);`, `${mixed}, rockBlend * (1.0 - coverTurf));`)
 }
 
-function cover(look: SlopeCover, grain: string, tuft: string) {
+function lifted([from, to]: readonly [number, number], by: number) {
+  return [+(from + by).toFixed(4), +(to + by).toFixed(4)] as const
+}
+
+const { tread } = slopeLook
+const treads = `float coverStep = fract(fieldHeight * ${number(tread.rise)} + fieldClump * ${number(tread.bend)});
+float coverTread = smoothstep(0.0, 0.3, coverStep) * (1.0 - smoothstep(0.75, 1.0, coverStep));
+float coverTrod = smoothstep(${number(tread.steep[0])}, ${number(tread.steep[1])}, fieldSlope) * (1.0 - smoothstep(${number(tread.steep[2])}, ${number(tread.steep[3])}, fieldSlope)) * smoothstep(0.35, 0.6, fieldHearth) * (1.0 - coverHeath - coverSlab) * (1.0 - smoothstep(0.25, 0.8, fwidth(fieldHeight) * ${number(tread.rise)}));
+`
+
+const farGrain = 0.8341
+
+function cover(look: SlopeCover, close: boolean) {
+  const grain = close ? 'sampledDiffuseColor.rgb' : number(farGrain)
   const { heath, fern, slab, straw, grass } = look
-  const { lean, foot, shade } = slopeLook
-  return `float coverTurf = ${ramp(look.turf.edge, 'fieldClump * 0.55 + fieldHearth * 0.2 + fieldFold * 0.25')} * (1.0 - ${ramp(look.turf.steep, 'fieldSlope')}) * (1.0 - fieldFrost);
-float coverTuft = clamp(0.5 + (${tuft} - ${number(slopeLook.tuft.mean)}) * ${number(slopeLook.tuft.gain)}, 0.0, 1.0);
+  const { foot, shade, tear, torn } = slopeLook
+  const { mean } = packedLook
+  const slabs = lifted(slab.edge, mean[2] * tear.slab - 0.055)
+  const heaths = lifted(heath.edge, mean[0] * tear.heath - 0.08)
+  return `if (rockBlend > 0.0 && rockBlend < 1.0) rockBlend = ${ramp(torn.edge, `rockBlend + (packedGrain.b - ${number(packedLook.mean[2])}) * ${number(torn.tear)}`)};
+float coverTurf = ${ramp(look.turf.edge, 'fieldClump * 0.55 + fieldHearth * 0.2 + fieldFold * 0.25')} * (1.0 - ${ramp(look.turf.steep, 'fieldSlope')}) * (1.0 - fieldFrost);
+float coverTuft = clamp(0.5 + (packedGrain.g - ${number(slopeLook.tuft.mean)}) * ${number(slopeLook.tuft.gain)}, 0.0, 1.0);
 float coverFine = coverTuft * 0.5 + fieldFold * 0.3 + fieldVariationFine * 1.6667;
 float coverLean = ${ramp(slab.lean, 'fieldSlope')};
-float coverSlabs = fieldClump * 0.5 + fieldHearth * 0.22 + fieldFold * 0.2 + coverTuft * 0.08 + coverLean * 0.03;
-float coverSlab = ${ramp(slab.edge, 'coverSlabs')} * coverLean;
+float coverSlabs = fieldClump * 0.5 + fieldHearth * 0.22 + fieldFold * 0.2 + packedGrain.b * ${number(tear.slab)};
+float coverSlab = ${ramp(slabs, 'coverSlabs')} * coverLean;
 coverTurf *= 1.0 - coverSlab;
-float coverFoot = ${ramp([slab.edge[0] - foot, slab.edge[0]], 'coverSlabs')} * coverLean;
-float coverHeath = max(fieldFrost, ${ramp(heath.edge, `fieldClump * 0.4 + (1.0 - fieldHearth) * 0.25 + coverFine * 0.35 + coverLean * ${number(lean)}`)});
+${close ? `float coverFoot = ${ramp([slabs[0] - foot, slabs[0]], 'coverSlabs')} * coverLean;\n` : ''}float coverHeath = max(fieldFrost, ${ramp(heaths, `fieldClump * 0.4 + (1.0 - fieldHearth) * 0.25 + fieldFold * 0.2 + packedGrain.r * ${number(tear.heath)}`)});
 float coverFern = ${ramp(fern.edge, 'fieldHearth * 0.4 + fieldDrift * 0.35 + coverFine * 0.25')} * (1.0 - coverHeath);
-diffuseColor.rgb = mix(diffuseColor.rgb * ${vector(grass)}, fieldDryGrass * ${grain}, smoothstep(0.5, 0.8, coverFine) * ${number(straw)} * fieldDryness);
-diffuseColor.rgb *= mix(vec3(1.0), ${vector(fern.tone)}, coverFern);
-diffuseColor.rgb = mix(diffuseColor.rgb, fieldSoil * ${vector(heath.tone)} * ${grain}, coverHeath * (${number(heath.share)} + 0.2 * fieldFrost)) * (0.5 + coverFine);
-diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - coverFoot * ${number(shade)}), fieldRock * ${vector(slab.tone)} * ${grain} * (0.5 + coverFine), coverSlab);
+${close ? treads : ''}diffuseColor.rgb = mix(diffuseColor.rgb * ${vector(grass)}, fieldDryGrass * ${grain}, smoothstep(0.5, 0.8, coverFine) * ${number(straw)} * fieldDryness);
+diffuseColor.rgb *= mix(vec3(1.0), ${vector(fern.tone)}, coverFern)${close ? ` * (1.0 - coverTrod * (1.0 - coverTread) * ${number(tread.dark)})` : ''};
+diffuseColor.rgb = mix(diffuseColor.rgb * (0.5 + coverFine), fieldSoil * ${vector(heath.tone)} * ${grain} * (0.3 + packedGrain.r * 1.55), coverHeath * (${number(heath.share)} + 0.15 * fieldFrost));
+diffuseColor.rgb = mix(diffuseColor.rgb${close ? ` * (1.0 - coverFoot * ${number(shade)})` : ''}, fieldRock * ${vector(slab.tone)} * ${close ? `${grain} * (0.35 + packedGrain.b * 1.3)` : `(${number(0.35 * farGrain)} + packedGrain.b * ${number(1.3 * farGrain)})`}, coverSlab);
 `
 }
 
 export function slopeGround(text: string, landscape: Sloped) {
-  const { reach, relief } = slopeLook
+  const { relief } = slopeLook
   const turfed = swapped(
-    turf(coloured(text), 'rockColor * sampledDiffuseColor.rgb'),
+    turf(coloured(smooth(text)), 'rockColor * sampledDiffuseColor.rgb'),
     'normal = normalize(mix(normal, rockNormal, rockBlend * ',
     'normal = normalize(mix(normal, rockNormal, rockBlend * (1.0 - coverTurf) * ',
   )
-  const read = swapped(
-    landscape === 'fjord' ? shore(turfed, '  if (fieldHeight > -0.018') : turfed,
-    'if (fieldFar > 0.0 && !fieldCovered) {\n  diffuseColor.rgb *= mix(1.0, 0.62 + ',
-    'float coverRead = fieldGrain;\nif (fieldFar > 0.0 && !fieldCovered) {\n  coverRead = mix(fieldGrain, ',
-  )
-  const held = swapped(read, ' * 0.76, fieldFar * 0.6);', ', smoothstep(30.0, 90.0, fieldReach));')
+  const shored = landscape === 'fjord' ? shore(turfed, '  if (fieldHeight > -0.018') : turfed
+  const read = packedRead(shored)
   const covered = between(
-    held,
+    read,
     'float fieldScrub =',
     'if (fieldSlope > 0.2) {',
-    `${cover(slopeCovers[landscape], 'sampledDiffuseColor.rgb', 'coverRead')}float coverNear = ${ramp([reach[0], reach[1]], 'fieldReach')} * (1.0 - ${ramp([reach[2], reach[3]], 'fieldReach')});
-if (coverNear > 0.0) sandRelief += (coverFine * (0.4 + coverHeath + coverFern) + coverSlab * 0.8) * coverNear * (1.0 - rockBlend) * ${number(relief)};
+    `${cover(slopeCovers[landscape], true)}float coverNear = ${ramp(relief.near, 'fieldReach')} * (1.0 - ${ramp(relief.far, 'fieldReach')}) * ${faced};
+if (coverNear > 0.0) sandRelief += ((fieldClump * ${number(relief.swell)} + fieldFold * ${number(relief.fold)} * fieldKept(fieldFoot, ${number(relief.settle[1])})) * smoothstep(0.03, 0.15, fieldSlope) + (coverTuft * ${number(relief.tuft)} + coverHeath * (0.3 + packedGrain.r) * ${number(relief.heath)} + coverSlab * packedGrain.b * ${number(relief.stone)} + coverTrod * coverTread * ${number(tread.step)}) * fieldKept(fieldFoot, ${number(relief.settle[0])})) * coverNear * (1.0 - rockBlend) * ${number(1 / 0.006)};
 `,
   )
   return between(
@@ -172,18 +195,19 @@ function wall(text: string) {
 export function slopeFar(text: string, landscape: Sloped) {
   const fjord = landscape === 'fjord'
   const walled = fjord && text.includes('  float peakOpen =') ? wall(text) : text
-  const turfed = turf(coloured(walled), `rockColor * ${number(0.8341)}`)
-  const read = swapped(
+  const turfed = turf(coloured(smooth(walled)), `rockColor * ${number(farGrain)}`)
+  const read = between(
     fjord ? shore(turfed, '  float foamRise =') : turfed,
     'if (fieldFar > 0.0) diffuseColor.rgb *= mix(1.0, 0.62 + 0.76 * ',
-    `float coverRead = ${number(slopeLook.tuft.mean)};
-  if (fieldFar > 0.0) coverRead = mix(coverRead, `,
+    '  diffuseColor.rgb *= mix(vec3(0.84, 0.9, 0.8)',
+    `vec3 packedGrain = texture2D(fieldDetailMap, ${packedWide}).rgb;
+`,
   )
   const covered = between(
     read,
     'float fieldScrub =',
     '  float fieldLoose =',
-    cover(slopeCovers[landscape], '0.8341', 'coverRead'),
+    cover(slopeCovers[landscape], false),
   )
   const worn = '  fieldSward *= 1.0 - coverSlab;\n'
   return covered.includes('  float patchFine =')

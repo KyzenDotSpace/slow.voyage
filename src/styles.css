@@ -2965,6 +2965,7 @@ input[type="range"] {
     visibility: hidden;
   }
   .race-result {
+    width: min(286px, 48vw);
     padding: 4px 12px;
   }
   .race-places .face {
@@ -2972,19 +2973,25 @@ input[type="range"] {
     height: 17px;
   }
   .race-places strong {
-    display: flex;
-    justify-content: space-between;
-    gap: 8px;
+    position: relative;
     margin: 0;
+    overflow-x: clip;
     font-size: 14px;
     line-height: 17px;
-    overflow-wrap: anywhere;
-  }
-  .race-places strong small {
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .race-places strong:has(small) {
+    padding-right: 72px;
+  }
+  .race-places strong small {
+    position: absolute;
+    top: 0;
+    right: 0;
+    line-height: inherit;
+  }
   .race-places > span {
-    line-height: 18px;
+    line-height: 17px;
   }
   .race-places [data-far="true"] {
     display: none;
@@ -3004,5 +3011,70 @@ input[type="range"] {
     content: "";
     position: absolute;
     inset: 0 -14px -14px 0;
+  }
+}
+@media (pointer: coarse) and (max-height: 389px) {
+  .race-result {
+    padding: 2px 12px;
+  }
+  .race-places strong {
+    line-height: 16px;
+  }
+  .race-places > span {
+    line-height: 15px;
+  }
+}
+@media (pointer: coarse) and (max-height: 373px) {
+  .race-places
+    > span:not(
+      :first-of-type,
+      [data-me="true"],
+      :has(+ [data-me="true"]),
+      :first-of-type + [data-me="true"] + span,
+      [data-me="true"]:first-of-type + span,
+      [data-me="true"]:first-of-type + span + span
+    ) {
+    display: none;
+  }
+}
+@media (pointer: coarse) and (max-height: 357px) {
+  .race-places .face {
+    width: 16px;
+    height: 16px;
+  }
+  .race-places strong {
+    line-height: 15px;
+  }
+  .race-places > span {
+    line-height: 14px;
+  }
+  .race-places > span:not(:first-of-type, [data-me="true"], [data-me="true"]:first-of-type + span) {
+    display: none;
+  }
+}
+@media (pointer: coarse) and (max-height: 338px) {
+  .race-result {
+    min-height: 0;
+    padding: 1px 12px;
+  }
+  .race-places,
+  .race-places small,
+  .race-places strong small {
+    font-size: 12px;
+  }
+  .race-places strong {
+    font-size: 13px;
+  }
+  .race-places strong,
+  .race-places > span {
+    line-height: 13px;
+  }
+  .race-places .face {
+    width: 15px;
+    height: 15px;
+  }
+  .race-places:has([data-me="true"])
+    > span:not([data-me="true"]:not(:first-of-type), [data-me="true"]:first-of-type + span) {
+    display: none;
   }
 }

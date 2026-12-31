@@ -76,6 +76,7 @@ import { fitCar } from './engines'
 import { layFallenSigns } from './fallen-signs'
 import { developOnFilm, undevelop } from './film'
 import { type Drawn, drawAlone, drawables, drawInto, introductions, unveiled } from './first-draws'
+import { lineFree, sharpenPictures } from './first-look'
 import type { RoadUser } from './following'
 import type { FriendCall } from './friend-sound'
 import type { Friends } from './friends'
@@ -1153,6 +1154,7 @@ export class RoadEngine {
     if (!this.software)
       this.workshop.sites.warm = (garage, wanted) => this.warmGarage(garage, wanted)
     void this.warmBikes().then(() => this.warmCabins())
+    void sharpenPictures(this.renderer, () => this.disposed)
     this.startPrefetch()
     const waiting = () => !this.disposed && !this.started
     void idle()
@@ -2887,7 +2889,7 @@ export class RoadEngine {
     if (!this.terrain.foliage.stale && !this.compiling) this.crossfade.rendered()
     if (!this.rendered) {
       this.canvas.style.visibility = ''
-      this.cast?.expect(castKinds(this.settings))
+      void lineFree().then(() => this.cast?.expect(castKinds(this.settings)))
     }
     this.rendered = true
     this.requestTraffic()
@@ -3539,8 +3541,9 @@ export class RoadEngine {
   }
   fetchTraffic() {
     if (!this.wantsTraffic()) return null
-    if (this.trafficFetched || !this.traffic) return this.trafficFetched
-    const fetched = this.traffic.load()
+    const { traffic } = this
+    if (this.trafficFetched || !traffic) return this.trafficFetched
+    const fetched = lineFree().then(() => traffic.load())
     fetched.catch(() => {})
     this.trafficFetched = fetched
     return fetched
