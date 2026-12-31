@@ -1,3 +1,4 @@
+import type { CarState } from '../src/rooms/car-frame'
 import type { LineUp } from '../src/rooms/protocol'
 import { clockSpan } from '../src/rooms/room-clock'
 
@@ -6,6 +7,7 @@ export const lineUpRules = {
   lead: { road: 600, grid: 4000 },
   gap: { road: { usual: 14, long: 20 }, grid: { usual: 9, long: 14 } },
   least: 2,
+  carry: 6000,
 } as const
 
 export interface Placed {
@@ -22,6 +24,25 @@ export interface LineUpRecord {
   cars: Placed[]
   until: number
   start: number | null
+}
+
+export interface Course {
+  s: number
+  pace: number
+  at: number
+}
+
+export function courseOf(
+  { time, s, speed, yaw }: Pick<CarState, 'time' | 's' | 'speed' | 'yaw'>,
+  now: number,
+): Course {
+  const age = (((now - Math.round(time * 1000)) % clockSpan) + clockSpan) % clockSpan
+  const late = age > clockSpan / 2 ? 0 : Math.min(age, lineUpRules.carry)
+  return { s, pace: speed * Math.cos(yaw), at: now - late }
+}
+
+export function carriedOn({ s, pace, at }: Course, now: number) {
+  return s + (pace * Math.min(now - at, lineUpRules.carry)) / 1000
 }
 
 export function newLineUp(

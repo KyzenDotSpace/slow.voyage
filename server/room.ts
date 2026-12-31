@@ -1,5 +1,5 @@
 import { type Connection, Server, type WSMessage } from 'partyserver'
-import { carFrameBytes, frameAlong, passFrame } from '../src/rooms/car-frame'
+import { carFrameBytes, passFrame, readPassedFrame } from '../src/rooms/car-frame'
 import { hitFrameBytes } from '../src/rooms/hit-frame'
 import {
   type Choices,
@@ -16,7 +16,9 @@ import {
 import { type RaceLength, underway } from '../src/rooms/race'
 import { clockSpan } from '../src/rooms/room-clock'
 import {
+  carriedOn,
   changeCar,
+  courseOf,
   type LineUpRecord,
   lineUpRules,
   lineUpView,
@@ -46,6 +48,8 @@ type Seat = Omit<Player, 'current'> & {
   turn: number | null
   edition: number
   s: number | null
+  pace: number
+  at: number
 }
 type Link = Connection<Seat>
 
@@ -162,8 +166,10 @@ export class Room extends Server<Env> {
         ? new Uint8Array(raw)
         : new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength)
     if (frame.byteLength === carFrameBytes) {
-      link.setState({ ...seat, s: frameAlong(frame) })
-      return this.send(passFrame(seat.seat, frame), link)
+      const passed = passFrame(seat.seat, frame)
+      const state = readPassedFrame(passed.buffer)?.state
+      if (state) link.setState({ ...seat, ...courseOf(state, Date.now()) })
+      return this.send(passed, link)
     }
     const target = this.seated().find((other) => seatOf(other)?.seat === frame[0])
     if (!target || target === link) return
@@ -237,8 +243,14 @@ export class Room extends Server<Env> {
 
   private travel(record: RoomRecord, world: Choices) {
     if (sameRoad(world, record.world)) return this.keep({ ...record, world })
+    const now = Date.now()
+    for (const link of this.seated()) {
+      const seat = seatOf(link)
+      if (seat && seat.s !== null)
+        link.setState({ ...seat, s: carriedOn({ ...seat, s: seat.s }, now), pace: 0 })
+    }
     const cars = this.settled()
-    const lineUp = newLineUp(cars, holdsLong(cars), Date.now())
+    const lineUp = newLineUp(cars, holdsLong(cars), now)
     this.keep({ ...record, world, turn: record.turn + 1, lineUp })
   }
 
@@ -366,6 +378,8 @@ export class Room extends Server<Env> {
       turn: edition === undefined ? null : unseen,
       edition: edition ?? 0,
       s: null,
+      pace: 0,
+      at: 0,
       name,
       twin: earlier?.name === name ? earlier.twin : freeTwin(name, others),
       look,

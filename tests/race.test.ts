@@ -10,9 +10,11 @@ import {
   readyFor,
   settleRace,
 } from '../server/race'
+import { writeCarFrame } from '../src/rooms/car-frame'
 import { edition, newRoomCode, roomClosings, roomLimits } from '../src/rooms/protocol'
 import { leaderOf, type Race, type Score } from '../src/rooms/race'
-import { Guest } from './room-guest'
+import { clockSpan } from '../src/rooms/room-clock'
+import { car, Guest } from './room-guest'
 import { roomServer } from './room-server'
 
 let server: Awaited<ReturnType<typeof roomServer>>
@@ -93,6 +95,17 @@ test.concurrent('a race goes from the grid to the finish, with points and a turn
   expect(last(host)?.scores).toContainEqual({ seat: 2, points: 10, wins: 1 })
   const again = await started(guests)
   expect(again.runners.map(({ name }) => name)).toEqual(['cara', 'asha', 'ben'])
+  close(guests)
+}, 30000)
+
+test.concurrent('the grid stands where the host was last heard, however fast that was', async () => {
+  const { guests, host } = await company(['asha', 'ben'])
+  const time = ((Date.now() - 3000) % clockSpan) / 1000
+  host.socket.send(writeCarFrame({ ...car(0, 1000), speed: 40, time }))
+  await Bun.sleep(150)
+  expect((await started(guests)).front).toBe(1000)
+  const call = host.heard.filter((message) => message.type === 'lineUp').at(-1)
+  expect(call?.type === 'lineUp' && call.lineUp.cars.map(({ s }) => s)).toEqual([1000, 1000])
   close(guests)
 }, 30000)
 

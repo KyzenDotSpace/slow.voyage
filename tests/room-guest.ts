@@ -71,7 +71,7 @@ export const car = (x: number, s = 200): CarState => ({
   yaw: 0,
   pitch: 0,
   roll: 0,
-  speed: 20,
+  speed: 0,
   accel: 0,
   lateralSpeed: 0,
   steering: 0,

@@ -46,14 +46,6 @@ const poseStart = widths.Uint32
 
 const turned = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle))
 
-const alongAt = widths.Uint32 + widths.Int32
-const alongScale = 1000
-
-export function frameAlong(frame: Uint8Array) {
-  const view = new DataView(frame.buffer, frame.byteOffset, frame.byteLength)
-  return view.getInt32(alongAt, true) / alongScale
-}
-
 export function writeCarFrame(state: CarState) {
   const frame = new Uint8Array(carFrameBytes)
   const view = new DataView(frame.buffer)
