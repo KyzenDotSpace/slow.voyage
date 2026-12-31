@@ -148,6 +148,30 @@ test('autodrive does not run into a friend who brakes hard in front of it', () =
   expect(seen.longest).toBeLessThan(2)
 })
 
+test.each([
+  ['hatchback', 0.95, -0.95, 10.4],
+  ['hatchback', 0.8, -0.25, 14],
+  ['touring', 0.95, -0.25, 16],
+  ['motorcycle', 0.85, -1.1, 15],
+  ['bus', 1.2, -0.05, 10],
+] as const)(
+  'a %s threads between friends who stand on both sides, at %d and at %d of the lane, %d m apart',
+  (vehicle, one, two, apart) => {
+    for (const ahead of [14, 120]) {
+      const { car, users, seen } = trial(
+        [
+          { ahead, offset: one },
+          { ahead: ahead + apart, offset: two },
+        ],
+        { make: Flat, settings: { vehicle }, speed: ahead > 100 ? 20 : 0, seconds: 30 },
+      )
+      expect(seen.touches).toBe(0)
+      expect(seen.longest).toBeLessThan(4)
+      expect(car.s).toBeGreaterThan((users[1]?.s ?? 0) + 10)
+    }
+  },
+)
+
 test('autodrive waits for a friend coming the other way before it passes a parked one', () => {
   const run = trial([{ ahead: 220 }, { ahead: 620, offset: -1, speed: 28, direction: -1 }], {
     make: Flat,
@@ -174,7 +198,7 @@ test('autodrive keeps clear of a friend who weaves across the road', () => {
 
 test.each([
   14, 29, 60, 62, 80, 117, 142, 152, 184, 464, 470, 593, 640, 725, 769, 810, 825, 201, 1111, 1134,
-  1615, 1617, 1655, 3359,
+  1615, 1617, 1655, 3359, 4475, 4564, 1606, 4527, 1488,
 ])('autodrive gets through a road with friends who park, weave and stop (%i)', (seed) => {
   const { seen, car } = randomTrial(seed)
   expect(seen.touches).toBe(0)

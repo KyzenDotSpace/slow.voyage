@@ -87,6 +87,20 @@ export const overtaking = {
   },
   habit: { settle: 0.3, foresee: 1.4, fade: 0.15, moved: 0.25, least: 0.15 },
   tight: { gap: 0.5, room: 0.8, pace: 7, perMetre: 14 },
+  weave: {
+    reach: 24,
+    most: 5,
+    clearances: [1.1, 0.8, 0.55, 0.35, 0.2],
+    modest: 0.35,
+    beside: 0.05,
+    spread: 0.05,
+    ease: 1.1,
+    turn: 1.8,
+    tightest: 4.5,
+    slowest: 2.5,
+    aim: 2.4,
+    lap: 0.8,
+  },
   dropped: 1,
   visibility: { clear: 2000, overcast: 2000, rain: 470, storm: 380, fog: 190 },
   slot: { brake: 3, wet: 2.2, firm: 4.5, tuck: 0.4 },
@@ -133,6 +147,16 @@ interface Berth {
   line: number
   room: number
   inside: boolean
+}
+
+interface Weave {
+  cars: Seen[]
+  shifts: Shift[]
+  clearance: number
+  gap: number
+  need: number
+  aside: number
+  pace: number
 }
 
 interface Assessment {
@@ -411,6 +435,8 @@ export class Overtaker {
   private jammed = 0
   backing = false
   swing: number | null = null
+  private woven: Weave | null = null
+  private thread: Weave | null = null
   private side = 1
   private lane = 2
   private desired = 0
@@ -446,6 +472,8 @@ export class Overtaker {
     this.committed = false
     this.strikes = 0
     this.bumps = -1
+    this.woven = null
+    this.thread = null
   }
 
   get nerve() {
@@ -464,8 +492,20 @@ export class Overtaker {
     return this.phase === 'out' || this.phase === 'pass' || this.phase === 'back'
   }
 
+  get threading() {
+    return this.thread !== null
+  }
+
+  get aim() {
+    return this.thread ? overtaking.weave.aim : 0
+  }
+
+  threads(car: RoadUser) {
+    return !!this.thread?.cars.some((seen) => seen.car === car)
+  }
+
   offsetAt(s: number) {
-    const shift = this.shift
+    const shift = this.thread?.shifts.find(({ end }) => s < end) ?? this.shift
     if (!shift) return null
     const span = shift.end - shift.start
     const along = span > 0 ? clamp((s - shift.start) / span, 0, 1) : 1
@@ -570,6 +610,8 @@ export class Overtaker {
     const context: Context = { car, v, metrics, footprint, grip, top, timing, settings, frame }
     this.press = false
     this.cap = Number.POSITIVE_INFINITY
+    if (this.phase !== 'follow' && this.phase !== 'signal') this.woven = null
+    else if (fresh) this.woven = this.weave(lead, own, context)
     this.settleBerth(
       lead,
       own,
@@ -604,24 +646,27 @@ export class Overtaker {
           launch + closing * overtaking.signal,
         )
         if (fresh) {
+          const woven = this.woven
           const chosen =
             this.rest > 0 || !wanted(lead)
               ? null
-              : this.choose(ahead, context, {
-                  signal:
-                    this.phase === 'signal'
-                      ? Math.max(0, overtaking.signal - this.signalFor)
-                      : overtaking.signal,
-                  gap,
-                  opening: true,
-                  out: false,
-                })
+              : woven
+                ? { group: woven.cars, plan: this.assessWeave(woven, ahead, gap, context) }
+                : this.choose(ahead, context, {
+                    signal:
+                      this.phase === 'signal'
+                        ? Math.max(0, overtaking.signal - this.signalFor)
+                        : overtaking.signal,
+                    gap,
+                    opening: true,
+                    out: false,
+                  })
           const group = chosen?.group ?? null
           const plan = chosen?.plan ?? null
           const crossing = this.crossing
           const wait = this.clearing + overtaking.every
           const later =
-            group && !plan && crossing && wait < overtaking.queue
+            group && !woven && !plan && crossing && wait < overtaking.queue
               ? this.assess(
                   group,
                   context,
@@ -669,10 +714,11 @@ export class Overtaker {
           ) {
             this.phase = 'out'
             this.committed = false
+            this.thread = this.woven
             const target = this.passLine(own, v, footprint.halfWidth, world.roadway.halfWidth)
             this.inside = target > own
             const swing = Math.min(25, turnLength(Math.abs(own - target), v, metrics.wheelbase))
-            this.shift = {
+            this.shift = this.thread?.shifts.at(-1) ?? {
               from: own,
               to: target,
               start: frame.s,
@@ -684,11 +730,13 @@ export class Overtaker {
         if ((this.phase === 'signal' && this.prospect) || this.eager) this.press = true
       }
     }
+    if (this.phase === 'back' || this.phase === 'abort') this.thread = null
     this.jammed =
       (this.passing || this.phase === 'abort') && Math.abs(car.speed) < 0.5 ? this.jammed + dt : 0
     if (this.jammed > overtaking.jam) this.giveUp()
     if (this.phase === 'out' || this.phase === 'pass') {
       this.press = true
+      if (this.thread?.cars.some(({ car }) => !isParked(car))) this.thread = null
       this.group = this.group.filter((member) => this.find(member))
       const members = this.group
         .map((member) => this.find(member) as Seen)
@@ -696,7 +744,8 @@ export class Overtaker {
       const last = members[members.length - 1]
       const first = members[0]
       const { room, pace, perMetre } = overtaking.tight
-      if (this.beside < room) this.cap = pace + perMetre * Math.max(0, this.beside)
+      if (this.thread) this.cap = this.threadPace(this.thread, frame.s, front)
+      else if (this.beside < room) this.cap = pace + perMetre * Math.max(0, this.beside)
       if (!last || !first) this.returnHome(frame.s, own, v, timing.back)
       else {
         if (this.phase === 'out') {
@@ -705,7 +754,7 @@ export class Overtaker {
           const overlap =
             beside < footprint.halfWidth + first.car.halfWidth + overtaking.swingOut.side
           const room = first.rear - front - overtaking.swingOut.gap
-          if (overlap)
+          if (overlap && !this.thread)
             this.cap = Math.min(
               this.cap,
               Math.max(
@@ -718,12 +767,12 @@ export class Overtaker {
             this.indicator = 0
           }
         }
-        if (fresh) this.follow(frame.s, own, v, front, first, context)
+        if (fresh && !this.thread) this.follow(frame.s, own, v, front, first, context)
         if (fresh && !this.committed && this.passing) {
           const need = last.front + this.rearGap(last.car.speed, bike, false) + rear
           const plan = this.assess(
             this.group.map((car) => this.find(car) as Seen),
-            context,
+            this.thread ? { ...context, top: Math.max(v, this.thread.pace) } : context,
             overtaking.slack,
             { signal: 0, gap: 0, opening: false, out: true, need },
           )
@@ -929,6 +978,7 @@ export class Overtaker {
   private settle(rest: number) {
     this.phase = 'follow'
     this.shift = null
+    this.thread = null
     this.group = []
     this.indicator = 0
     this.tucking = false
@@ -947,6 +997,7 @@ export class Overtaker {
     this.phase = 'follow'
     this.group = []
     this.shift = null
+    this.thread = null
     this.committed = false
     this.jammed = 0
     this.indicator = 0
@@ -956,6 +1007,7 @@ export class Overtaker {
 
   private returnHome(s: number, own: number, v: number, time: number) {
     this.phase = 'back'
+    this.thread = null
     this.shift = {
       from: own,
       to: this.lane,
@@ -1084,8 +1136,25 @@ export class Overtaker {
       this.backing = false
       return
     }
+    const blocked = this.seen.some(
+      (seen) =>
+        seen.front < 0 &&
+        seen.front > -footprint.rear - behind &&
+        Math.abs(this.side * seen.car.offset - own) < seen.car.halfWidth + reach,
+    )
     if (v < overtaking.still && isParked(nearest.car))
       this.rest = Math.min(this.rest, overtaking.rest.parked)
+    if (this.woven) {
+      const { need, gap, aside } = this.woven
+      this.berth = clamp(need + rest / 2 - following.standstill, 0, most)
+      this.backing =
+        !blocked &&
+        v < 1 &&
+        aside > overtaking.weave.beside &&
+        gap < need + (this.backing ? rest : 0) &&
+        this.rest <= 0
+      return
+    }
     const homeward =
       nearest === aside || this.clearLine([nearest.car], v, footprint.halfWidth, roadHalf).inside
     const shortfall = homeward
@@ -1094,12 +1163,6 @@ export class Overtaker {
     const need = turnLength(shortfall, crawl, wheelbase, homeward ? toward : 0) + spare
     if (nearest === next) this.berth = clamp(need + rest / 2 - following.standstill, 0, most)
     const gap = nearest.rear - footprint.front
-    const blocked = this.seen.some(
-      (seen) =>
-        seen.front < 0 &&
-        seen.front > -footprint.rear - behind &&
-        Math.abs(this.side * seen.car.offset - own) < seen.car.halfWidth + reach,
-    )
     this.backing =
       !blocked && v < 1 && shortfall > 0 && gap < need + (this.backing ? rest : 0) && this.rest <= 0
     if (nearest !== aside || this.backing || v > overtaking.swingOut.crawl) return
@@ -1108,6 +1171,167 @@ export class Overtaker {
     if (gap < need - (swinging ? grace : 0)) return
     const radius = wheelbase * overtaking.swerve.turn * relaxed
     this.swing = -this.side * Math.min(sharpest, Math.sqrt((2 * Math.max(0, shortfall)) / radius))
+  }
+
+  private weave(lead: Seen | undefined, own: number, context: Context): Weave | null {
+    if (!lead || !isParked(lead.car)) return null
+    const { car, v, footprint, metrics, frame } = context
+    const rules = overtaking.weave
+    const near = this.seen.filter((seen) => seen.front > -footprint.rear)
+    const at = near.indexOf(lead)
+    let from = at
+    let to = at
+    const joins = (one: Seen | undefined, other: Seen | undefined) =>
+      !!one &&
+      !!other &&
+      isParked(one.car) &&
+      isParked(other.car) &&
+      other.rear - one.front < rules.reach
+    while (joins(near[from - 1], near[from])) from--
+    while (to - from + 1 < rules.most && joins(near[to], near[to + 1])) to++
+    const cars = near.slice(from, to + 1)
+    if (cars.length < 2) return null
+    if (near.slice(0, from).some((seen) => seen.centre > 0)) return null
+    const roadHalf = car.world.roadway.halfWidth
+    const edge = roadHalf - footprint.halfWidth - 0.3
+    const toward = -this.side * angleDifference(car.yaw, frame.road.yaw)
+    const enter = (index: number) => (cars[index] as Seen).rear - footprint.front
+    const leave = (index: number) =>
+      index < 0 ? 0 : Math.max(0, (cars[index] as Seen).front + footprint.rear - rules.lap)
+    const nimble = Math.max(rules.tightest, metrics.wheelbase * rules.turn) / overtaking.swerve.turn
+    const swing = (index: number, across: number) =>
+      turnLength(
+        Math.abs(across),
+        overtaking.berth.crawl,
+        nimble,
+        index ? 0 : Math.sign(across) * toward,
+      ) * rules.ease
+    if (cars.every((seen) => seen.side > 0)) {
+      const { room } = this.clearLine(
+        cars.map((seen) => seen.car),
+        v,
+        footprint.halfWidth,
+        roadHalf,
+      )
+      if (room >= overtaking.tight.gap) return null
+    }
+    let found: Weave | null = null
+    for (const clearance of rules.clearances) {
+      let best: Shift[] | null = null
+      let least = Number.POSITIVE_INFINITY
+      for (let choice = 0; choice < 1 << cars.length; choice++) {
+        const lanes = cars.map(({ car }, index) => {
+          const half = car.halfWidth + footprint.halfWidth + clearance
+          const beside = this.side * car.offset
+          return choice & (1 << index)
+            ? { low: beside + half, high: edge }
+            : { low: -edge, high: beside - half }
+        })
+        if (lanes.some(({ low, high }) => low > high)) continue
+        const moves: Shift[] = []
+        let moved = 0
+        const fits = lanes.every((lane, index) => {
+          const from = moves[index - 1]?.to ?? own
+          const next = lanes[index + 1]
+          const wanted = next ? clamp(from, next.low, next.high) : from
+          const to = clamp(wanted, lane.low, lane.high)
+          const inside = from >= lane.low && from <= lane.high
+          const start = leave(index - 1)
+          const end = inside ? Math.max(start, leave(index)) : enter(index) + (index && rules.lap)
+          moves.push({ from, to, start, end })
+          moved += Math.abs(to - from)
+          return (
+            !index || Math.abs(to - from) < rules.beside || end - start >= swing(index, to - from)
+          )
+        })
+        if (!fits || moved >= least) continue
+        best = moves
+        least = moved
+      }
+      if (!best) continue
+      const way = this.threadThrough(cars, best, swing, clearance, context)
+      if (way.aside < rules.beside || way.gap >= way.need) return way
+      if (!found || clearance >= rules.modest) found = way
+    }
+    return found
+  }
+
+  private threadThrough(
+    cars: Seen[],
+    moves: Shift[],
+    swing: (index: number, across: number) => number,
+    clearance: number,
+    context: Context,
+  ): Weave {
+    const { v, frame, timing, metrics } = context
+    const { pace: base, perMetre } = overtaking.tight
+    const stretch = (this.corridor.arcAt(frame.s + 100) - this.corridor.arcAt(frame.s)) / 100
+    let pace = base + perMetre * clearance
+    const shifts = moves.map(({ from, to, start, end }, index) => {
+      const across = Math.abs(to - from)
+      const long = Math.max(
+        swing(index, to - from),
+        turnLength(across, v, metrics.wheelbase),
+        v * timing.out,
+      )
+      const until = Math.max(start, index ? end : Math.min(end, long))
+      if (index) pace = Math.min(pace, this.swingPace(across, until - start))
+      return { from, to, start: frame.s + start / stretch, end: frame.s + until / stretch }
+    })
+    const { from, to, end } = moves[0] as Shift
+    return {
+      cars,
+      shifts,
+      clearance,
+      gap: end,
+      need: swing(0, to - from) + overtaking.berth.spare,
+      aside: Math.abs(to - from),
+      pace: Math.max(overtaking.weave.slowest, pace),
+    }
+  }
+
+  private swingPace(across: number, run: number) {
+    if (across < overtaking.weave.beside) return Number.POSITIVE_INFINITY
+    const length = Math.max(0, run) / overtaking.weave.ease
+    return Math.sqrt((overtaking.swerve.lateral * length * length) / (4 * across))
+  }
+
+  private threadPace({ cars, shifts, clearance }: Weave, s: number, front: number) {
+    const { pace, perMetre } = overtaking.tight
+    const near = Math.max(0, (this.find(cars[0]?.car)?.rear ?? 0) - front)
+    const ease = 2 * this.brake
+    const narrow = pace + perMetre * clearance
+    let cap = Math.sqrt(narrow * narrow + ease * near)
+    for (const { from, to, start, end } of shifts) {
+      if (s >= end) continue
+      const slow = Math.max(
+        overtaking.weave.slowest,
+        this.swingPace(Math.abs(to - from), end - start),
+      )
+      cap = Math.min(cap, Math.sqrt(slow * slow + ease * Math.max(0, start - s)))
+    }
+    return cap
+  }
+
+  private assessWeave(woven: Weave, ahead: Seen[], gap: number, context: Context) {
+    if (woven.aside > overtaking.weave.beside && woven.gap < woven.need) return null
+    const last = woven.cars[woven.cars.length - 1] as Seen
+    return this.assess(
+      woven.cars,
+      { ...context, top: Math.max(context.v, woven.pace) },
+      overtaking.margin,
+      {
+        signal:
+          this.phase === 'signal'
+            ? Math.max(0, overtaking.signal - this.signalFor)
+            : overtaking.signal,
+        gap,
+        opening: true,
+        out: false,
+        woven: true,
+      },
+      ahead.find((seen) => seen.centre > last.centre),
+    )
   }
 
   private boxedIn(seen: Seen, own: number, footprint: { halfWidth: number }) {
@@ -1320,14 +1544,21 @@ export class Overtaker {
     group: Seen[],
     context: Context,
     margin: { least: number; time: number },
-    plan: { signal: number; gap: number; opening: boolean; out: boolean; need?: number },
+    plan: {
+      signal: number
+      gap: number
+      opening: boolean
+      out: boolean
+      need?: number
+      woven?: boolean
+    },
     next?: Seen,
   ): Assessment | null {
     const last = group[group.length - 1]
     if (!last) return null
     const { v, footprint, timing, settings, frame } = context
     const { opening } = plan
-    if (opening && !plan.out) {
+    if (opening && !plan.out && !plan.woven) {
       const crowd = this.crowd(group)
       const patient = crowd.length > group.length && !group.every((seen) => isParked(seen.car))
       const { room } = this.clearLine(
