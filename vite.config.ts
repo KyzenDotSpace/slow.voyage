@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { leanUltra } from './scripts/lean-ultra.ts'
 import { lightTextures } from './scripts/light-textures.ts'
+import { packedModels } from './scripts/packed-models.ts'
 import { reviewFiles } from './scripts/review-plugin.ts'
 
 export default defineConfig({
@@ -29,6 +30,7 @@ export default defineConfig({
   plugins: [
     reviewFiles(),
     lightTextures(),
+    packedModels(),
     leanUltra(),
     tanstackStart({
       prerender: {

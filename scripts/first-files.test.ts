@@ -1,17 +1,17 @@
 import { expect, test } from 'bun:test'
 import { join } from 'node:path'
-import { gzipSync } from 'node:zlib'
 import sharp from 'sharp'
 import { firstSceneFiles } from '../src/game/first-scene'
 import { landscapeIds } from '../src/game/landscapes'
 import { asDrawn, lifted, meanShift, pixelsOf, toAvif } from '../tools/assets/avif'
 import { closeModel, meshScale, openModel, snapPositions } from '../tools/assets/glb'
 import { assets, cars, normalStep, packStone, people, reach, roadside } from '../tools/assets/pack'
+import { packModel } from './packed-models'
 
 const bytesOf = async (path: string) => new Uint8Array(await Bun.file(path).arrayBuffer())
 const weigh = async (path: string) => {
   const bytes = await bytesOf(path)
-  return path.endsWith('.glb') ? gzipSync(bytes, { level: 6 }).length : bytes.length
+  return path.endsWith('.glb') ? packModel(bytes).length : bytes.length
 }
 
 test('the first scene of the main landscapes stays inside its download budget', async () => {
