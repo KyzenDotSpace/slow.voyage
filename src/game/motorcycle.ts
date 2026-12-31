@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { bikeGeometry } from './bike-geometry'
-import { createBonnet } from './bonnet'
+import { createBonnet, noCabin } from './bonnet'
 import { applyGrime, type GrimeUniforms } from './grime'
 import { matte } from './matte'
 import type { BikeId } from './motorcycles'
@@ -108,7 +108,7 @@ export class MotorcycleModel {
   private owned = new Set<THREE.Material>()
   private placeholder = new THREE.Group()
   private disposed = false
-  constructor(settings: Settings, software = false) {
+  constructor(settings: Settings, software = false, outside = false) {
     this.body = new THREE.MeshStandardMaterial({
       color: settings.color,
       metalness: 0,
@@ -168,7 +168,7 @@ export class MotorcycleModel {
       Math.PI * 0.5
     part(new THREE.BoxGeometry(0.1, 0.05, 0.05), this.brake, [0, 0.7, 1.095])
     this.exterior.add(this.placeholder)
-    this.bonnet = createBonnet(settings, this.body, this.trim, software)
+    this.bonnet = outside ? noCabin() : createBonnet(settings, this.body, this.trim, software)
     this.firstPerson = this.bonnet.group
     this.group.add(this.exterior, this.firstPerson)
     this.group.traverse((object) => {
