@@ -96,7 +96,7 @@ export function useDrive() {
     answer: (name: string | null) => void
   } | null>(null)
   const [placed, setPlaced] = useState(false)
-  const openingRoom = useRef(false)
+  const enteringRoom = useRef(false)
   const applySettings = (changes: Partial<Settings>) => {
     const next = { ...settingsRef.current, ...changes }
     settingsRef.current = next
@@ -324,7 +324,10 @@ export function useDrive() {
       .then(() => announce('Invite link copied. Send it to your friends', 5000))
       .catch(() => announce('The invite link is in your address bar'))
   const joinRoom = async (code: string, name: string) => {
-    const session = await enterRoom(code, name)
+    enteringRoom.current = true
+    const session = await enterRoom(code, name).finally(() => {
+      enteringRoom.current = false
+    })
     const arrival = await session.arrival
     if (room.current !== session) return null
     if (!arrival) throw new Error('The room did not answer')
@@ -338,8 +341,7 @@ export function useDrive() {
     return null
   }
   const openRoom = async (name: string) => {
-    if (room.current || openingRoom.current) return
-    openingRoom.current = true
+    if (room.current || enteringRoom.current) return
     const code = newRoomCode()
     history.replaceState(null, '', roomHash(code))
     copyInvite()
@@ -349,8 +351,6 @@ export function useDrive() {
     } catch {
       leaveRoom()
       announce('Rooms cannot be reached')
-    } finally {
-      openingRoom.current = false
     }
   }
   const showFriends = () => {

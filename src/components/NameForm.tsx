@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect } from 'react'
 import { cleanName, loadName } from '../rooms/driver-name'
 import { roomLimits } from '../rooms/protocol'
 
@@ -17,6 +17,17 @@ export function NameForm({
   onCancel?: () => void
   children: ReactNode
 }) {
+  useEffect(() => {
+    if (!onCancel) return
+    const leave = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.repeat || event.defaultPrevented) return
+      if (document.querySelector('dialog[open], .settings-panel')) return
+      event.preventDefault()
+      onCancel()
+    }
+    window.addEventListener('keydown', leave)
+    return () => window.removeEventListener('keydown', leave)
+  }, [onCancel])
   return (
     <form
       className={className}
@@ -38,9 +49,6 @@ export function NameForm({
         maxLength={roomLimits.name}
         autoComplete="nickname"
         spellCheck={false}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') onCancel?.()
-        }}
       />
       {children}
     </form>

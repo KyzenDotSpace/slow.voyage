@@ -556,6 +556,13 @@ check('nobody joins or opens a room without a name', 90000, async (run) => {
   await friends.click()
   await form.getByRole('button', { name: 'Back' }).click()
   await form.waitFor({ state: 'detached' })
+  const focused = () => page.evaluate(() => document.activeElement?.textContent)
+  expect(await focused()).toBe('Drive with friends')
+  await friends.click()
+  await page.locator('.wordmark').click()
+  await page.keyboard.press('Escape')
+  await form.waitFor({ state: 'detached' })
+  expect(await focused()).toBe('Drive with friends')
   expect(await page.locator('main.is-driving').count()).toBe(0)
   await page.getByRole('button', { name: 'Open settings' }).click()
   await page.getByRole('tab', { name: 'Friends' }).click()
@@ -570,6 +577,34 @@ check('nobody joins or opens a room without a name', 90000, async (run) => {
   await page.waitForSelector('main.is-driving')
   expect(new URL((await called).url()).pathname).toStartWith('/rooms/')
   expect(await page.evaluate(() => localStorage.getItem('slow-voyage-name'))).toBe('Asha')
+})
+
+check('an invite still on its way keeps a second room from opening', 90000, async (run) => {
+  const session = await run.session({ lowest: true })
+  const { page, fixture } = session
+  const calls: string[] = []
+  page.on('websocket', (socket) => calls.push(new URL(socket.url()).pathname))
+  const held: (() => void)[] = []
+  await page.route(/room-session/, async (route) => {
+    await new Promise<void>((resolve) => held.push(resolve))
+    await route.continue()
+  })
+  run.phase('page load')
+  await page.goto(`${fixture.url}#room-k7m2qx9a`)
+  const form = page.locator('.name-form')
+  await form.getByLabel('Your name').fill('Asha')
+  await form.getByText('Join the room').click()
+  await form.waitFor({ state: 'detached' })
+  await page.getByRole('button', { name: 'Open settings' }).click()
+  await page.getByRole('tab', { name: 'Friends' }).click()
+  await page.getByRole('button', { name: 'Invite friends' }).click()
+  const called = page.waitForEvent('websocket')
+  expect(held.length).toBeGreaterThan(0)
+  for (const release of held) release()
+  await called
+  await page.waitForTimeout(500)
+  expect(calls).toEqual(['/rooms/room/k7m2qx9a'])
+  expect(new URL(page.url()).hash).toBe('#room-k7m2qx9a')
 })
 
 check('drives with a standard controller and no keyboard input', 90000, async (run) => {
