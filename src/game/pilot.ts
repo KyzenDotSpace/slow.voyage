@@ -15,7 +15,7 @@ import { surfaceGrip } from './grip'
 import { nitroLayout } from './nitro'
 import { Overtaker, overtaking, turnLength } from './overtake'
 import type { CarPhysics, Input } from './physics'
-import { roadCoordinates } from './road'
+import { roadCoordinates, roadPoint } from './road'
 import { tumble } from './rollover'
 import { steeringLimit } from './steering'
 import { slipFor } from './tires'
@@ -56,6 +56,7 @@ export const racecraft = {
   judgementSway: 0.05,
   confidence: { calm: 1, wander: 0.03, settle: 9, shaken: 0.84, regain: 0.012 },
   pursuit: { base: 4, perSpeed: 0.44, least: 6, most: 36, track: 0.8, hold: 0.6 },
+  needle: { share: 0.6, perSpeed: 0.35, over: 0.3 },
   slip: { lead: 0.15, share: 0.6, wheelbase: 2.75 },
   wobble: { size: 0.12, settle: 0.7 },
   kerbward: { ahead: 6, tight: 0.9 },
@@ -1231,8 +1232,11 @@ export class Pilot {
         const ease = swerve > 0 ? Math.min(1, (i * spacing) / swerve) : 1
         const settled = ease * ease * (3 - 2 * ease)
         const centre = side * (shifted + deviation * (1 - settled))
-        const low = Math.max(-bound, centre - racecraft.merge.spread)
-        const high = Math.min(bound, centre + racecraft.merge.spread)
+        const [most, spread] = overtake.threading
+          ? [kerb, overtaking.weave.spread]
+          : [bound, racecraft.merge.spread]
+        const low = Math.max(-most, centre - spread)
+        const high = Math.min(most, centre + spread)
         this.middle[i] = (low + high) / 2
         this.bound[i] = Math.max(0.05, (high - low) / 2)
         this.bias[i] = side * shifted
@@ -1540,6 +1544,7 @@ export class Pilot {
     if (!this.sharing(car)) return found
     for (const other of car.traffic()) {
       if (Math.abs(other.speed) > racecraft.hazard.still) continue
+      if (this.overtake.threads(other)) continue
       if (other.s < along - other.halfLength || other.s > along + reach) continue
       const ends = Math.max(0, other.halfLength - other.halfWidth)
       for (const end of [-1, 0, 1])
@@ -1827,6 +1832,7 @@ export class Pilot {
     offset: number,
   ) {
     const rules = racecraft.pursuit
+    if (this.overtake.threading) return this.threadNeedle(car, v, wheelbase, along)
     const reach = clamp(rules.base + rules.perSpeed * v, rules.least, rules.most)
     const aim = this.pointAt(travelled + reach)
     const line = this.line
@@ -1859,6 +1865,20 @@ export class Pilot {
       const limit = this.line.limit / (v * v)
       curvature = clamp(curvature, -limit, limit)
     }
+    return Math.atan(wheelbase * curvature) / steeringLimit(car.speed, car.world.settings.vehicle)
+  }
+
+  private threadNeedle(car: CarPhysics, v: number, wheelbase: number, along: number) {
+    const { share, perSpeed } = racecraft.needle
+    const aimed = Math.max(this.overtake.aim, share * wheelbase) + perSpeed * v
+    const ahead = along + aimed * Math.cos(car.world.road(along).yaw)
+    const road = car.world.road(ahead)
+    const offset = (Math.sign(car.lane) || 1) * (this.overtake.offsetAt(ahead) ?? 0)
+    const aim = roadPoint(road, ahead, offset)
+    const x = aim.x - car.x
+    const s = aim.s - car.s
+    const right = x * Math.cos(car.yaw) + s * Math.sin(car.yaw)
+    const curvature = (-2 * right) / Math.max(1, x * x + s * s)
     return Math.atan(wheelbase * curvature) / steeringLimit(car.speed, car.world.settings.vehicle)
   }
 
@@ -1991,6 +2011,13 @@ export class Pilot {
       needed = Math.max(needed, (v * v - allowed * allowed) / (2 * room))
     }
     const grade = -Math.sin(car.yaw) * surface.slopeX + Math.cos(car.yaw) * surface.slopeS
+    if (overtake.threading && v > overtake.cap + racecraft.needle.over)
+      return {
+        throttle: 0,
+        brake: clamp(Math.min(needed + v - overtake.cap, available) / metrics.brake, 0.05, 1),
+        regenBrake: 0,
+        nitro: 'none',
+      }
     const resistance = metrics.rollingResistance * v + metrics.drag * v * v
     const full = forwardDriveForce(v, 1, false, metrics, settings.power)
     const { halt } = racecraft
