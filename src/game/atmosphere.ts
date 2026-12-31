@@ -68,7 +68,7 @@ export const lightBalance = {
 }
 export const clearFill: Record<DayPhase, number> = {
   dawn: 0.75,
-  day: 0.45,
+  day: 0.68,
   sunset: 0.53,
   dusk: 2.4,
   night: 0.6,

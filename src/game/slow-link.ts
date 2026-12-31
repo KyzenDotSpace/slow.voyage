@@ -1,5 +1,11 @@
 import type { Settings } from './world'
 
+export const firstScale = 0.5
+
+export function lightScaleFor(file: string) {
+  return /(^|\/)asphalt-[^/]*$/.test(file) ? 0.5 : 0.25
+}
+
 const slowTypes = new Set(['slow-2g', '2g', '3g'])
 
 interface Connection {
@@ -100,4 +106,18 @@ export function lighter(url: string) {
 
 export function firstCopyOf(url: string) {
   return light === false && known === false ? (smallFiles().get(url)?.first ?? null) : null
+}
+
+function askedEarly(url: string) {
+  const { href } = new URL(url, location.href)
+  const links = document.querySelectorAll<HTMLLinkElement>('link[rel="preload"]')
+  return [...links].some((link) => link.href === href)
+}
+
+export function earlyCopyOf(url: string) {
+  const first = light ? smallFiles().get(url)?.first : undefined
+  if (first === undefined) return null
+  const early = first ?? url
+  const scale = lightScaleFor(url) / (first ? firstScale : 1)
+  return askedEarly(early) ? { url: early, scale } : null
 }

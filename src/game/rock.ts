@@ -6,9 +6,16 @@ import groundDetailUrl from '../assets/ground-detail.avif'
 import albedoUrl from '../assets/rock-albedo.avif'
 import normalUrl from '../assets/rock-normal.avif'
 import { expectArrival } from './arrivals'
-import { firstCopyFor, loadFull, readyToSend, sendInstead, sharpenLater } from './first-look'
+import {
+  firstCopyFor,
+  loadFull,
+  loadLighter,
+  type Picture,
+  readyToSend,
+  sendInstead,
+  sharpenLater,
+} from './first-look'
 import { sharpness } from './graphics'
-import { lighter } from './slow-link'
 import { loadImage } from './steady-load'
 
 export const surfaceUrls = [
@@ -27,12 +34,12 @@ export function loadSurfaceTexture(url: string, colorSpace: THREE.ColorSpace) {
   texture.magFilter = THREE.LinearFilter
   texture.minFilter = THREE.LinearMipmapLinearFilter
   texture.anisotropy = sharpness(8)
-  const show = (image: HTMLImageElement) => {
+  const show = (image: Picture) => {
     texture.image = image
     texture.needsUpdate = true
   }
   const first = firstCopyFor(url)
-  const ready = expectArrival(loadImage(first ?? lighter(url)).then(show))
+  const ready = expectArrival((first ? loadImage(first) : loadLighter(url)).then(show))
   if (first)
     sharpenLater(async () => {
       const image = await loadFull(url)

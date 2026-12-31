@@ -107,7 +107,7 @@ export class Page {
       shadedPaint: () => 1,
       coveredHaze: () => 0,
       crossfade: { capture() {} },
-      workshop: { session: { active: false } },
+      workshop: { active: false },
       setManualOnly() {},
       get settings() {
         return world.settings

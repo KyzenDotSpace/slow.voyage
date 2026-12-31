@@ -25,7 +25,14 @@ import {
   paleTones,
 } from './dry-leaves'
 import { farGround, farGroundShader } from './far-ground'
-import { firstCopyFor, framePacer, loadFull, sharpenLater } from './first-look'
+import {
+  firstCopyFor,
+  framePacer,
+  loadFull,
+  loadLighter,
+  type Picture,
+  sharpenLater,
+} from './first-look'
 import { sharpness } from './graphics'
 import { hazeByVertex, lightMatte, shadeByVertex, skipSun } from './leaf-light'
 import {
@@ -876,12 +883,12 @@ export class Foliage {
   winterShrubGeometries: THREE.BufferGeometry[] = []
   farCard: THREE.BufferGeometry
   farShrubs: THREE.BufferGeometry[]
-  photos: (HTMLImageElement | null)[] = treePhotos.map(() => null)
-  bare: (HTMLImageElement | null)[] = bareTreePhotos.map(() => null)
+  photos: (Picture | null)[] = treePhotos.map(() => null)
+  bare: (Picture | null)[] = bareTreePhotos.map(() => null)
   private bareLoading: Promise<unknown> | null = null
   private pictures: Scene['trees']
   private chosen = false
-  private own = new Map<string, HTMLImageElement | null>()
+  private own = new Map<string, Picture | null>()
   private requested = new Set<string>()
   private stock = new Set<number>()
   ready: Promise<void>
@@ -938,7 +945,7 @@ transformed.xz+=flex*flex*vec2(dot(normalize(instanceMatrix[0].xyz),breeze),dot(
   private paints = 0
   constructor(
     season: Season,
-    coarse = false,
+    private readonly coarse = false,
     private readonly notes = boleMemory,
   ) {
     shadeClouds()
@@ -1351,7 +1358,8 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
     this.dust.dustCover.value = dust.cover
   }
   private fetch(url: string) {
-    return loadImage((this.small ? firstCopyFor(url) : null) ?? lighter(url))
+    const first = firstCopyFor(url)
+    return first ? loadImage(first) : loadLighter(url)
   }
   private fetchStock() {
     const wanted = treeSlots.flatMap((slot, variant) => {
@@ -1476,7 +1484,7 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
     variant: number,
     season: Season,
     tileSize: number,
-    photo: HTMLImageElement | null | undefined,
+    photo: Picture | null | undefined,
   ) {
     const { leafless, turn } = this.shown(variant, season)
     const [left, top] = tileCorner(variant, tileSize)
@@ -1500,7 +1508,7 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
   private async sharpened(): Promise<() => THREE.Texture | null> {
     await this.ready
     const { paints, season } = this
-    const full = new Map<HTMLImageElement, HTMLImageElement>()
+    const full = new Map<Picture, Picture>()
     await Promise.all(
       treeSlots.map(async (_, variant) => {
         const { source, photo } = this.shown(variant, season)
@@ -1552,7 +1560,7 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
     this.notes.save()
     return () => {
       if (paints !== this.paints) return null
-      const sharp = <Key>(held: Map<Key, HTMLImageElement | null>) => {
+      const sharp = <Key>(held: Map<Key, Picture | null>) => {
         for (const [key, image] of held) if (image) held.set(key, full.get(image) ?? image)
       }
       sharp(this.own)
@@ -1590,7 +1598,8 @@ outgoingLight *= 1.0 + ${dustLook.lift.toFixed(2)} * clamp(dot(normal, direction
       if (slot < 0) continue
       const [left, top] = tileCorner(variant, this.tile)
       const measure = () => this.measureBole(this.canvas, left, top, this.tile)
-      const url = source && ((this.small ? firstCopyOf(source) : null) ?? lighter(source))
+      const first = source && (this.small || this.coarse) ? firstCopyOf(source) : null
+      const url = first ?? (source && lighter(source))
       this.boles.value.setComponent(
         slot,
         photo && url

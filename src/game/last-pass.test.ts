@@ -197,8 +197,8 @@ test('parts whose strength is zero are stepped over', () => {
 })
 
 test('the air of ultra is letter for letter the same', () => {
-  expect(airChunk).toHaveLength(13758)
-  expect(Bun.hash(airChunk).toString()).toBe('15693633528286341133')
+  expect(airChunk).toHaveLength(13801)
+  expect(Bun.hash(airChunk).toString()).toBe('3765470432188204053')
   expect(leanAirChunk).not.toBe(airChunk)
   expect(airChunk).toContain(cloudFieldChunk.trim().split('\n').at(-2) ?? '')
 })

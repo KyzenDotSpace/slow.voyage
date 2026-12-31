@@ -69,7 +69,7 @@ export class GarageSites {
         this.built.delete(id)
       }
     const { glass, glow, sign, pool } = this.materials
-    glass.emissiveIntensity = dark * 0.9
+    glass.emissiveIntensity = dark * 0.12
     glow.emissiveIntensity = 0.6 + dark * 2.4
     sign.emissiveIntensity = 0.15 + dark * 1.1
     pool.opacity = dark * 0.16

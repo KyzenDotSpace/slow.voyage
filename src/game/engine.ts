@@ -235,7 +235,7 @@ import { Wake, type WakeSource, wakeDensity, wakeLayout, wakeStrength } from './
 import { Water } from './water'
 import { restyles } from './wheel-styling'
 import { WiperBlades, Wipers, wiperSpeeds } from './wipers'
-import { Workshop } from './workshop'
+import { garageParts, Workshop } from './workshop'
 import {
   type AssistanceMode,
   angleDifference,
@@ -608,13 +608,13 @@ export class RoadEngine {
   }
   keyDown = (event: KeyboardEvent) => {
     if (!this.rendered) return
-    if (this.workshop.session.active) {
+    if (this.workshop.active) {
       if (this.controlsBlocked && event.code !== 'Escape') return
       if (['Escape', 'KeyO'].includes(event.code) && !event.repeat) {
         event.preventDefault()
         this.onAction?.('garageLeave')
       }
-      if (['Space', 'Enter'].includes(event.code) && this.workshop.session.busy) {
+      if (['Space', 'Enter'].includes(event.code) && this.workshop.session?.busy) {
         if (event.target instanceof HTMLElement && event.target.closest('.garage-skip')) return
         event.preventDefault()
         if (!event.repeat) this.onAction?.('garageSkip')
@@ -1164,6 +1164,9 @@ export class RoadEngine {
       this.workshop.sites.warm = (garage, wanted) => this.warmGarage(garage, wanted)
     void this.warmBikes().then(() => this.warmCabins())
     void sharpenPictures(this.renderer, () => this.disposed)
+    void garageParts().then(() => {
+      if (!this.started) void this.setUpGarage()
+    })
     this.startPrefetch()
     const waiting = () => !this.disposed && !this.started
     void idle()
@@ -1634,9 +1637,13 @@ export class RoadEngine {
       !this.paused &&
       !this.photo &&
       !document.hidden &&
-      !this.workshop.session.active &&
+      !this.workshop.active &&
       (!this.controlsBlocked || !this.started || this.assistance === 'full')
     )
+  }
+  async setUpGarage() {
+    const sprays = await this.workshop.load(() => this.disposed)
+    if (sprays && !this.software) await this.compileAside(sprays)
   }
   private permitted(mode: AssistanceMode) {
     if (mode === 'off' || !this.manualOnly) return mode
@@ -1713,7 +1720,7 @@ export class RoadEngine {
       controller: this.controllerStatus,
       mouseSteering: this.mouse.steer,
       garageNear: this.started && this.workshop.near,
-      garage: this.workshop.session.status(),
+      garage: this.workshop.status(),
       grime: this.workshop.grimeLevel,
       signal: this.signals.hazards
         ? 'hazard'
@@ -1735,7 +1742,7 @@ export class RoadEngine {
     this.emitState()
   }
   follow(s: number) {
-    if (this.workshop.session.active) return
+    if (this.workshop.active) return
     const origin = nextOrigin(originAlong(), s)
     const shift = origin - originAlong()
     if (!shift) return
@@ -1766,6 +1773,10 @@ export class RoadEngine {
   enterGarage() {
     if (!this.started || this.paused || this.photo) return false
     this.camera.getWorldDirection(this.handLook).multiplyScalar(12).add(this.camera.position)
+    if (!this.workshop.session) {
+      if (this.workshop.near) void this.setUpGarage().then(() => this.onAction?.('garage'))
+      return false
+    }
     const entered = this.workshop.enter(this.camera.position, this.handLook)
     if (entered) {
       this.blur()
@@ -1835,7 +1846,7 @@ export class RoadEngine {
     const height = window.innerHeight
     const wide = width > garageFraming.narrow
     const open =
-      garaged && this.workshop.session.phase === 'ready' && !this.workshop.session.status().settling
+      garaged && this.workshop.session?.phase === 'ready' && !this.workshop.status().settling
     const aside = garaged ? (wide ? (open ? garageFraming.side : garageFraming.busy) : 0) : 0
     const above = garaged && !wide ? height * (open ? garageFraming.lift : garageFraming.low) : 0
     const first = this.viewShift.x < 0
@@ -1867,10 +1878,10 @@ export class RoadEngine {
     const inside = level > 0.01
     this.bayFill.intensity = garageLight.fill * level
     if (inside) {
-      const site = this.workshop.session.site
+      const site = this.workshop.session?.site
       if (site) {
         this.bayFill.position.set(
-          this.workshop.session.garage?.side === -1 ? -garageLight.across : garageLight.across,
+          this.workshop.session?.garage?.side === -1 ? -garageLight.across : garageLight.across,
           garageLight.height,
           garageLight.along,
         )
@@ -1883,7 +1894,7 @@ export class RoadEngine {
       this.spill.penumbra = 0.8
       this.spill.distance = 9
       this.spill.intensity = garageLight.spot * level
-      const technician = this.workshop.session.crew.find((member) => member.tool === 'lamp')
+      const technician = this.workshop.session?.crew.find((member) => member.tool === 'lamp')
       if (technician?.ready) {
         technician.toolTip(this.spill.position)
         this.car.group.worldToLocal(this.spill.position)
@@ -1905,7 +1916,7 @@ export class RoadEngine {
     }
   }
   reset() {
-    if (this.workshop.session.active || this.gate?.waiting) return
+    if (this.workshop.active || this.gate?.waiting) return
     const plan = resetPlan({
       damaged: this.crash.damaged,
       offRoad: this.physics.offroad,
@@ -2045,7 +2056,7 @@ export class RoadEngine {
     if (this.disposed) return
     const settings = this.settings
     this.incoming?.dispose()
-    if (this.workshop.session.active) this.workshop.refresh()
+    if (this.workshop.active) this.workshop.refresh()
     const next = createVehicleModel(settings, this.software)
     this.workshop.outfit(next)
     this.incoming = next
@@ -2626,7 +2637,7 @@ export class RoadEngine {
     const road = this.terrain.roadSurface
     const snow = road.uniforms.roadSnow.value > 0.15
     const pressing =
-      active && !this.workshop.session.active && (snow || this.world.film.here > 0) && p.shelter < 1
+      active && !this.workshop.active && (snow || this.world.film.here > 0) && p.shelter < 1
     road.uniforms.roadPathCenter.value = -worldZ(p.s)
     if (pressing) road.paths.advance(p.s, dt, snow)
     this.skids.age(active ? dt : 0)
@@ -2713,7 +2724,7 @@ export class RoadEngine {
         wheel.slopeS,
       )
     }
-    if (this.effects && active && !this.workshop.session.active)
+    if (this.effects && active && !this.workshop.active)
       this.workshop.vapour.emit(
         this.effects.particles,
         this.workshop.outlets,
@@ -2730,7 +2741,7 @@ export class RoadEngine {
     this.wake?.hide(spray, wakeLayout.wheels)
     if (this.wake)
       this.wake.follow(
-        this.traffic && this.settings.traffic !== 'off' && !this.workshop.session.active
+        this.traffic && this.settings.traffic !== 'off' && !this.workshop.active
           ? this.traffic.cars
           : (this.friends?.wakes ?? noWakes),
         p.x,
@@ -2807,7 +2818,7 @@ export class RoadEngine {
   padScreen(): PadScreen | null {
     if (this.paused) return 'pause'
     if (this.photo) return 'photo'
-    return this.workshop.session.active ? 'garage' : null
+    return this.workshop.active ? 'garage' : null
   }
   pollController() {
     this.controllerInput = { ...neutralInput }
@@ -2880,7 +2891,7 @@ export class RoadEngine {
       !this.redraw &&
       !this.gate?.waiting &&
       !this.terrain.rebuilding &&
-      !this.workshop.session.active &&
+      !this.workshop.active &&
       !this.photo &&
       this.assistance === 'off' &&
       Math.abs(this.physics.speed) < 0.01
@@ -2922,7 +2933,7 @@ export class RoadEngine {
     this.frameJitter += (Math.abs(elapsed - this.framePace) - this.frameJitter) * 0.05
     const strained = frameStrained(elapsed, this.framePace, this.frameJitter)
     const running = !this.paused && !this.photo
-    const driving = this.started && running && !this.workshop.session.active
+    const driving = this.started && running && !this.workshop.active
     this.spare.frame(elapsed, driving && Math.abs(this.physics.speed) > sparePlan.speed)
     const changing = this.terrain.rebuilding || this.crossfade.active || this.incoming !== null
     const warming = this.warmth?.busy ?? false
@@ -2949,7 +2960,7 @@ export class RoadEngine {
         this.canvas.dataset.garagePrefetch = this.prefetch.progress
       }
     }
-    if (this.workshop.session.active) this.quality.pause(holdPlan.garage)
+    if (this.workshop.active) this.quality.pause(holdPlan.garage)
     const verdict = this.quality.step(
       elapsed,
       busy || !running || !this.started || document.hidden,
@@ -3054,7 +3065,7 @@ export class RoadEngine {
         !this.paused &&
         !this.photo &&
         !this.controlsBlocked &&
-        !this.workshop.session.active &&
+        !this.workshop.active &&
         this.assistance !== 'full' &&
         untouched(controls),
     )
@@ -3176,7 +3187,7 @@ export class RoadEngine {
       this.paused || this.photo ? 0 : dt,
       this.effects?.particles ?? null,
       this.audio.bus,
-      this.paused || this.photo || !this.started || this.workshop.session.active,
+      this.paused || this.photo || !this.started || this.workshop.active,
       this.debrisGround,
     )
     if (this.crash.spill.ready && !this.paused && !this.photo) this.reset()
@@ -3215,13 +3226,15 @@ export class RoadEngine {
         this.held.yaw = yaw
         this.held.y = physics.y
         this.handEye.copy(this.camera.position)
-        this.handLook.copy(this.workshop.session.look)
+        const { session } = this.workshop
+        if (session) this.handLook.copy(session.look)
         this.handLook.z -= originAlong()
         this.departing = 0
         this.view.center()
         this.view.snap()
       },
     )
+    const bay = garaged ? this.workshop.session : null
     this.workshop.drive(
       this.paused || this.photo ? 0 : dt,
       input,
@@ -3246,7 +3259,7 @@ export class RoadEngine {
         (wrecked.tails[index] ?? 1) *
         (this.shelter.lamps > 0 ? 1 : this.lampGloom) ** 2 *
         spillWet
-    this.lightBay(garaged ? this.workshop.session.light : 0)
+    this.lightBay(bay?.light ?? 0)
     if (!garaged && this.viewMode() === 'cockpit') this.lightCabin(this.night * clamp(lamps, 0, 1))
     this.contact.visible = !garaged
     const tail = lamps * 0.4 + stop * (0.5 + lamps * 0.1)
@@ -3347,17 +3360,14 @@ export class RoadEngine {
     else this.director.reset()
     this.view.director = this.director
     this.view.update(p, this.world, cameraMode, dt)
-    if (garaged) {
+    if (bay) {
       const along = originAlong()
-      this.camera.position.copy(this.workshop.session.camera)
+      this.camera.position.copy(bay.camera)
       this.camera.position.z -= along
-      this.camera.lookAt(
-        this.blendLook.copy(this.workshop.session.look).setZ(this.workshop.session.look.z - along),
-      )
-      const session = this.workshop.session
-      if (session.cuts !== this.garageCuts) this.garageFov = session.fov
-      this.garageCuts = session.cuts
-      this.garageFov = damp(this.garageFov || this.camera.fov, session.fov, 6, dt)
+      this.camera.lookAt(this.blendLook.copy(bay.look).setZ(bay.look.z - along))
+      if (bay.cuts !== this.garageCuts) this.garageFov = bay.fov
+      this.garageCuts = bay.cuts
+      this.garageFov = damp(this.garageFov || this.camera.fov, bay.fov, 6, dt)
       this.camera.fov = this.garageFov
       this.camera.updateProjectionMatrix()
     } else {
@@ -3450,7 +3460,7 @@ export class RoadEngine {
     const open = 1 - p.shelter
     const falling = this.rainfall * open
     const flurry = this.snowfall * open
-    const filmless = this.workshop.session.active || this.settings.quality === 'low'
+    const filmless = this.workshop.active || this.settings.quality === 'low'
     grime.rain.value = filmless ? 0 : falling
     grime.snow.value = filmless ? 0 : flurry
     grime.thaw.value =
@@ -3517,7 +3527,7 @@ export class RoadEngine {
       (this.ultra ?? this.cinema) !== null &&
       this.viewMode() === 'cockpit' &&
       this.settings.vehicle !== 'motorcycle' &&
-      !this.workshop.session.active
+      !this.workshop.active
     )
   }
   shadedPaint(finish: number) {
@@ -3553,7 +3563,7 @@ export class RoadEngine {
         height: this.canvas.height,
         wet: this.world.film.look > 0.3,
       },
-      !garaged && !this.workshop.session.active,
+      !garaged && !this.workshop.active,
     )
   }
   wantsTraffic() {
@@ -3695,7 +3705,7 @@ export class RoadEngine {
   layDeck(air: ReturnType<typeof skyAir>) {
     const { amount, afterRain, top, floor, swell } = this.deck
     const strength = deckAmount(amount, afterRain, this.world.film.wetness)
-    if (strength <= 0 || this.workshop.session.active) {
+    if (strength <= 0 || this.workshop.active) {
       air.deck.set(0, 0, 0, 0)
       return
     }
@@ -3759,11 +3769,7 @@ export class RoadEngine {
         this.physics.suspension,
       )
       pipeline.rush =
-        this.started &&
-        this.view.motion &&
-        !this.photo &&
-        !this.paused &&
-        !this.workshop.session.active
+        this.started && this.view.motion && !this.photo && !this.paused && !this.workshop.active
           ? clamp(
               cinemaLook.shutterOpen / Math.max(0.008, Math.min(this.framePace, holdPlan.blurPace)),
               0.12,
@@ -3784,7 +3790,7 @@ export class RoadEngine {
       else pipeline.pane.clear()
       air.gloom = this.gloom
       pipeline.lensRain =
-        this.wetRoad && this.view.motion && !this.workshop.session.active
+        this.wetRoad && this.view.motion && !this.workshop.active
           ? (1 - this.shelter.camera) *
             (this.viewMode() === 'cockpit'
               ? 1

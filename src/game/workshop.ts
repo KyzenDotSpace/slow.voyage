@@ -17,14 +17,8 @@ import { ExhaustVapour, exhaustSeats, type Tip } from './exhaust'
 import { ExhaustCrackle } from './exhaust-crackle'
 import { exitsForward, frontierLayout, retireLine } from './frontier'
 import { type BayCar, liftGeometry, liftReach } from './garage-plan'
-import { exhaustJoint } from './garage-rig'
-import {
-  exhaustLayout,
-  type GarageJob,
-  GarageSession,
-  type GarageStatus,
-  type SurfaceHit,
-} from './garage-session'
+import { exhaustJoint, exhaustLayout } from './garage-rig'
+import type { GarageJob, GarageSession, GarageStatus, SurfaceHit } from './garage-session'
 import { GarageSites } from './garage-sites'
 import { type Garage, garageFrame, garageLayout, garageSpot, nearestGarage } from './garages'
 import {
@@ -37,6 +31,7 @@ import {
 } from './grime'
 import { groundSurface } from './ground-grid'
 import { landscapeProfiles } from './landscapes'
+import { latePart } from './late-part'
 import type { VehicleModel } from './model'
 import { originAlong } from './origin'
 import { tintPaint } from './paint'
@@ -159,6 +154,17 @@ function flameTexture() {
   return texture
 }
 
+export const garageParts = latePart(() => import('./garage-session'))
+
+const idleGarage: GarageStatus = {
+  phase: 'idle',
+  job: null,
+  progress: 0,
+  step: '',
+  done: '',
+  settling: false,
+}
+
 export class Workshop {
   grime = new GrimeUniforms()
   private outside = new ScreenSpan()
@@ -167,7 +173,8 @@ export class Workshop {
   kept: Partial<Record<Vehicle, DirtState>> = {}
   crackle = new ExhaustCrackle()
   sites: GarageSites
-  session: GarageSession
+  session: GarageSession | null = null
+  private arriving: Promise<THREE.Object3D | null> | null = null
   near = false
   gate = new EntryGate()
   onCustomize?: (changes: Partial<Settings>) => void
@@ -209,7 +216,7 @@ export class Workshop {
   private reduced =
     typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null
   constructor(
-    scene: THREE.Scene,
+    private scene: THREE.Scene,
     private world: World,
     private physics: CarPhysics,
     private audio: DriveAudio,
@@ -230,107 +237,6 @@ export class Workshop {
       fog: false,
     })
     this.flames.visible = false
-    this.session = new GarageSession(scene, this.sites, {
-      cover: (kind, point, radius, top, gain) => {
-        this.spot.copy(point).applyMatrix4(this.grime.frame.value)
-        this.grime.stamp(kind, this.spot.x, this.spot.y, this.spot.z, radius, top, gain)
-        if (kind === 'rinse') this.grime.wet.value = 1
-      },
-      coverFill: (kind, level) => this.grime.cover.fill(kind, level),
-      coverRaise: (kind, level) => this.grime.cover.raise(kind, level),
-      washing: (on) => {
-        this.grime.scrub.value = on ? 1 : 0
-      },
-      probe: (from, toward, hit) => this.probe(from, toward, hit),
-      paintTint: (color) => {
-        tintPaint(this.grime.paintNext.value, color)
-      },
-      slide: (amount) => {
-        this.grime.slide.value = amount
-      },
-      washed: () => {
-        this.grime.show(washDirt(this.dirt))
-        this.clearSweeps()
-        this.grime.wet.value = 0
-      },
-      painted: (color) => {
-        this.grime.scrub.value = 0
-        tintPaint(this.grime.paintNext.value, color)
-        this.grime.cover.fill('paint', 1)
-        this.paintHold = workshopFinish.hold
-        this.onCustomize?.({ color })
-      },
-      sheen: (level) => {
-        this.grime.wet.value = Math.max(this.grime.wet.value, level)
-      },
-      cleared: () => {
-        this.clearSweeps()
-        this.restyle()
-      },
-      wheelSwap: (index, style, finish) => {
-        styleWheel(this.car(), index, style, finish)
-        this.outfit(this.car())
-      },
-      wheelsFitted: (wheelStyle, rimFinish) => this.onCustomize?.({ wheelStyle, rimFinish }),
-      wheelProp: (index, style, finish) => {
-        const holder = new THREE.Group()
-        const spin = this.car().wheels[index]
-        if (!spin) return holder
-        const copy = spin.clone(true)
-        copy.position.set(0, 0, 0)
-        holder.add(copy)
-        const outward = Math.sign(spin.parent?.position.x ?? 1) || 1
-        if (style) styleSpin(copy, outward, style, finish)
-        return holder
-      },
-      exhaustRemoved: () => {
-        this.fittedCan?.removeFromParent()
-        this.fittedCan = null
-      },
-      exhaustFitted: (exhaust) => {
-        this.connect()
-        this.onCustomize?.({ exhaust })
-      },
-      hiss: (level, band) => this.audio.workshopHiss(level, band),
-      ratchet: () => this.audio.ratchet(),
-      blip: (strength) => {
-        this.blipAt = 0
-        this.blipStrength = strength
-      },
-      wheelCount: () => this.car().wheels.length,
-      wheelHub: (index, target) => {
-        const spin = this.car().wheels[index]
-        const rest = this.rests[index]
-        const holder = spin?.parent?.parent
-        if (!spin || !rest || !holder) return target.set(0, 0, 0)
-        target.set(rest.x, rest.radius - Math.min(liftGeometry.droop, this.session.lift), rest.z)
-        return holder.localToWorld(target.applyQuaternion(this.suspensionTurn))
-      },
-      wheelSize: (index) => ({
-        radius: this.rests[index]?.radius ?? this.tyre.radius,
-        width: this.tyre.width,
-      }),
-      tailpipes: (targets) => {
-        const group = this.car().group
-        let count = 0
-        const place = (x: number, y: number, z: number) => {
-          const target = targets[count] ?? new THREE.Vector3()
-          targets[count++] = target.set(x, y, z).applyMatrix4(group.matrixWorld)
-        }
-        if (this.outlets.length) for (const [x, y, z] of this.outlets) place(x, y, z)
-        else
-          for (const side of [-1, 1])
-            place(side * this.bayCar.halfWidth * 0.55, 0.3, this.bayCar.rear)
-        return count
-      },
-      car: () => this.bayCar,
-      ground: (x, z) => {
-        const s = originAlong() - z
-        return groundSurface(this.world, x, s)?.height ?? this.world.height(x, s)
-      },
-      slope: () => this.car().group.rotation.x,
-      calm: () => this.settings().motion === 'calm' || this.reduced?.matches === true,
-    })
   }
   private caster = new THREE.Raycaster()
   private aimed = new THREE.Vector3()
@@ -546,9 +452,130 @@ export class Workshop {
     styleWheels(this.car(), settings.vehicle, settings.wheelStyle, settings.rimFinish)
     this.outfit(this.car())
   }
+  get active() {
+    return this.session?.active ?? false
+  }
+  status() {
+    return this.session?.status() ?? idleGarage
+  }
+  load(gone: () => boolean) {
+    this.arriving ??= garageParts().then(({ GarageSession }) => {
+      if (gone()) return null
+      this.session = this.open(GarageSession)
+      return this.session.sprays
+    })
+    return this.arriving
+  }
+  private open(Session: typeof GarageSession) {
+    return new Session(this.scene, this.sites, {
+      cover: (kind, point, radius, top, gain) => {
+        this.spot.copy(point).applyMatrix4(this.grime.frame.value)
+        this.grime.stamp(kind, this.spot.x, this.spot.y, this.spot.z, radius, top, gain)
+        if (kind === 'rinse') this.grime.wet.value = 1
+      },
+      coverFill: (kind, level) => this.grime.cover.fill(kind, level),
+      coverRaise: (kind, level) => this.grime.cover.raise(kind, level),
+      washing: (on) => {
+        this.grime.scrub.value = on ? 1 : 0
+      },
+      probe: (from, toward, hit) => this.probe(from, toward, hit),
+      paintTint: (color) => {
+        tintPaint(this.grime.paintNext.value, color)
+      },
+      slide: (amount) => {
+        this.grime.slide.value = amount
+      },
+      washed: () => {
+        this.grime.show(washDirt(this.dirt))
+        this.clearSweeps()
+        this.grime.wet.value = 0
+      },
+      painted: (color) => {
+        this.grime.scrub.value = 0
+        tintPaint(this.grime.paintNext.value, color)
+        this.grime.cover.fill('paint', 1)
+        this.paintHold = workshopFinish.hold
+        this.onCustomize?.({ color })
+      },
+      sheen: (level) => {
+        this.grime.wet.value = Math.max(this.grime.wet.value, level)
+      },
+      cleared: () => {
+        this.clearSweeps()
+        this.restyle()
+      },
+      wheelSwap: (index, style, finish) => {
+        styleWheel(this.car(), index, style, finish)
+        this.outfit(this.car())
+      },
+      wheelsFitted: (wheelStyle, rimFinish) => this.onCustomize?.({ wheelStyle, rimFinish }),
+      wheelProp: (index, style, finish) => {
+        const holder = new THREE.Group()
+        const spin = this.car().wheels[index]
+        if (!spin) return holder
+        const copy = spin.clone(true)
+        copy.position.set(0, 0, 0)
+        holder.add(copy)
+        const outward = Math.sign(spin.parent?.position.x ?? 1) || 1
+        if (style) styleSpin(copy, outward, style, finish)
+        return holder
+      },
+      exhaustRemoved: () => {
+        this.fittedCan?.removeFromParent()
+        this.fittedCan = null
+      },
+      exhaustFitted: (exhaust) => {
+        this.connect()
+        this.onCustomize?.({ exhaust })
+      },
+      hiss: (level, band) => this.audio.workshopHiss(level, band),
+      ratchet: () => this.audio.ratchet(),
+      blip: (strength) => {
+        this.blipAt = 0
+        this.blipStrength = strength
+      },
+      wheelCount: () => this.car().wheels.length,
+      wheelHub: (index, target) => {
+        const spin = this.car().wheels[index]
+        const rest = this.rests[index]
+        const holder = spin?.parent?.parent
+        if (!spin || !rest || !holder) return target.set(0, 0, 0)
+        target.set(
+          rest.x,
+          rest.radius - Math.min(liftGeometry.droop, this.session?.lift ?? 0),
+          rest.z,
+        )
+        return holder.localToWorld(target.applyQuaternion(this.suspensionTurn))
+      },
+      wheelSize: (index) => ({
+        radius: this.rests[index]?.radius ?? this.tyre.radius,
+        width: this.tyre.width,
+      }),
+      tailpipes: (targets) => {
+        const group = this.car().group
+        let count = 0
+        const place = (x: number, y: number, z: number) => {
+          const target = targets[count] ?? new THREE.Vector3()
+          targets[count++] = target.set(x, y, z).applyMatrix4(group.matrixWorld)
+        }
+        if (this.outlets.length) for (const [x, y, z] of this.outlets) place(x, y, z)
+        else
+          for (const side of [-1, 1])
+            place(side * this.bayCar.halfWidth * 0.55, 0.3, this.bayCar.rear)
+        return count
+      },
+      car: () => this.bayCar,
+      ground: (x, z) => {
+        const s = originAlong() - z
+        return groundSurface(this.world, x, s)?.height ?? this.world.height(x, s)
+      },
+      slope: () => this.car().group.rotation.x,
+      calm: () => this.settings().motion === 'calm' || this.reduced?.matches === true,
+    })
+  }
   refresh() {
-    const active = this.session.active
-    this.session.finish()
+    const active = this.active
+    this.session?.finish()
     if (active) this.restoreWheels(this.car())
     this.sites.refresh()
   }
@@ -556,18 +583,19 @@ export class Workshop {
     return dirtLevel(this.dirt)
   }
   canEnter() {
-    if (this.session.active) return null
+    if (this.active) return null
     const physics = this.physics
     const garage = garageInReach(this.world, physics.x, physics.s, physics.speed)
     return garage && garage.s - physics.wall >= frontierLayout.garageShut ? garage : null
   }
   enter(eye?: THREE.Vector3, look?: THREE.Vector3) {
     const garage = this.canEnter()
-    if (!garage) return false
+    const { session } = this
+    if (!garage || !session) return false
     const physics = this.physics
     const group = this.car().group
-    this.session.roadway = this.world.roadway
-    const entered = this.session.enter(
+    session.roadway = this.world.roadway
+    const entered = session.enter(
       garage,
       {
         x: group.position.x,
@@ -586,16 +614,18 @@ export class Workshop {
     return entered
   }
   choose(job: GarageJob) {
-    const accepted = this.session.choose(job)
+    const accepted = this.session?.choose(job) ?? false
     if (accepted && job.kind === 'exhaust' && !this.silencer.parent) this.connect(0)
     return accepted
   }
   leave() {
-    const garage = this.session.garage
-    return this.session.leave(garage !== null && exitsForward(this.physics.wall, garage.s))
+    const { session } = this
+    if (!session) return false
+    const garage = session.garage
+    return session.leave(garage !== null && exitsForward(this.physics.wall, garage.s))
   }
   skip() {
-    return this.session.skip()
+    return this.session?.skip() ?? false
   }
   drive(dt: number, input: Input, moving: boolean) {
     const settings = this.settings()
@@ -711,12 +741,12 @@ export class Workshop {
   ) {
     this.sites.update(s, dark, dt, retireLine(this.physics.wall))
     const session = this.session
-    if (!session.active)
+    if (!this.active)
       this.gate.update(this.world, this.physics.x, this.physics.s, this.physics.speed)
     this.near = this.gate.prompt(this.canEnter())
-    if (!session.active) return false
+    if (!session?.active) return false
     const garage = session.garage
-    this.pose(car)
+    this.pose(car, session)
     session.update(dt, (pose, speed) => {
       this.gate.left(garage)
       settle(pose.x, pose.z - originAlong(), pose.yaw, speed)
@@ -725,8 +755,8 @@ export class Workshop {
       this.restoreWheels(car)
       return false
     }
-    this.pose(car)
-    this.placeWheels(car)
+    this.pose(car, session)
+    this.placeWheels(car, session)
     car.group.updateMatrixWorld(true)
     return true
   }
@@ -738,8 +768,9 @@ export class Workshop {
     this.junctions = []
   }
   private connect(index = 1) {
-    const part = this.session.props.parts[index]
-    if (!part || !this.bayCar.lifts) return
+    const props = this.session?.props
+    const part = props?.parts[index]
+    if (!props || !part || !this.bayCar.lifts) return
     this.fittedCan?.removeFromParent()
     const fitted = part.clone()
     fitted.visible = true
@@ -750,7 +781,7 @@ export class Workshop {
     if (this.silencer.parent) return
     const steel = (geometry: THREE.BufferGeometry, point: THREE.Vector3) => {
       this.junctions.push(geometry)
-      const pipe = new THREE.Mesh(geometry, this.session.props.steel)
+      const pipe = new THREE.Mesh(geometry, props.steel)
       pipe.castShadow = true
       pipe.position.copy(point)
       this.silencer.add(pipe)
@@ -781,8 +812,8 @@ export class Workshop {
     }
     this.car().group.add(this.silencer)
   }
-  private pose(car: VehicleModel) {
-    const { pose, lift, pitch, slope, lean } = this.session
+  private pose(car: VehicleModel, session: GarageSession) {
+    const { pose, lift, pitch, slope, lean } = session
     car.group.position.set(pose.x, pose.y + lift, pose.z - originAlong())
     car.group.rotation.set(pitch + slope, pose.yaw, lean, 'YXZ')
     this.suspensionTurn
@@ -791,8 +822,7 @@ export class Workshop {
       .multiply(this.upright.setFromEuler(this.euler.set(slope, pose.yaw, 0, 'YXZ')))
     car.group.updateMatrixWorld(true)
   }
-  private placeWheels(car: VehicleModel) {
-    const session = this.session
+  private placeWheels(car: VehicleModel, session: GarageSession) {
     const site = session.site
     const managed = restyles(this.settings().vehicle)
     for (const [index, spin] of car.wheels.entries()) {
@@ -837,13 +867,13 @@ export class Workshop {
   state(): WorkshopState {
     return {
       near: this.near,
-      garage: this.session.status(),
+      garage: this.status(),
       grime: dirtLevel(this.dirt) * (1 - this.grime.cover.share('rinse')),
     }
   }
   dispose() {
     this.disconnect()
-    this.session.dispose()
+    this.session?.dispose()
     this.sites.dispose()
     this.flames.removeFromParent()
     this.flameGeometry.dispose()

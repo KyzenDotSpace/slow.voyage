@@ -1,5 +1,5 @@
 import type * as THREE from 'three'
-import { firstCopyOf, lighter } from './slow-link'
+import { earlyCopyOf, firstCopyOf, lighter } from './slow-link'
 import { loadImage } from './steady-load'
 
 export const sharpening = { from: 1, seconds: 1.2, off: -1000 } as const
@@ -31,6 +31,28 @@ export function sharpenLater(task: Sharpen) {
 
 export function lineFree() {
   return line?.free ?? Promise.resolve()
+}
+
+export type Picture = HTMLImageElement | HTMLCanvasElement
+
+function shrunk(image: HTMLImageElement, scale: number): Picture {
+  if (scale === 1) return image
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(image.naturalWidth * scale)
+  canvas.height = Math.round(image.naturalHeight * scale)
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  if (!context) return image
+  context.imageSmoothingQuality = 'high'
+  context.drawImage(image, 0, 0, canvas.width, canvas.height)
+  return canvas
+}
+
+export async function loadLighter(url: string) {
+  const early = earlyCopyOf(url)
+  if (!early) return loadImage(lighter(url))
+  const image = await loadImage(early.url)
+  await image.decode()
+  return shrunk(image, early.scale)
 }
 
 export async function loadFull(url: string) {

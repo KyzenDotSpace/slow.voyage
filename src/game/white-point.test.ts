@@ -54,6 +54,42 @@ function card(settings: Settings, reflectance: number, clock = 0): Triple {
   return bent(graded(display, profile.white), dayLook.contrast * (1 - profile.dim))
 }
 
+const smooth = (from: number, to: number, value: number) => {
+  const amount = Math.min(1, Math.max(0, (value - from) / (to - from)))
+  return amount * amount * (3 - 2 * amount)
+}
+
+function hue([red, green, blue]: Triple) {
+  const span = Math.max(red, green, blue) - Math.min(red, green, blue)
+  return green >= red ? 120 + (60 * (blue - red)) / span : (60 * (green - blue)) / span
+}
+
+function leafHue(settings: Settings, leaf: Triple, sunny: boolean) {
+  const profile = atmosphereProfile(settings)
+  const fill = fillColor(new Color(), profile.skyFill).multiplyScalar(profile.fill)
+  const light = sunny ? received(settings) : [fill.r, fill.g, fill.b]
+  const film = filmDevelop(
+    leaf.map((channel, index) => (channel * (light[index] ?? 0)) / Math.PI) as Triple,
+    profile.exposure,
+  )
+  const noon = noonWeight(profile)
+  const display = bent(
+    each(film, (channel) => channel ** 0.4545),
+    cinemaLook.contrast + noon * noonGrade.contrast,
+  )
+  const [red, green, blue] = display
+  const { leafPale, leafFloor, leafEdge, leafLead, leafTint, leafSaturation } = noonGrade
+  const share = smooth(...leafPale, green - blue) * smooth(...leafLead, green / red) * noon
+  const tone = smooth(leafFloor, leafEdge, green - blue)
+  const level = luma(display)
+  const deep = display.map((channel, index) => {
+    const tinted =
+      level + (channel * (1 + ((leafTint[index] ?? 1) - 1) * tone) - level) * (1 + leafSaturation)
+    return channel + (tinted - channel) * share
+  }) as Triple
+  return hue(bent(graded(deep, profile.white), dayLook.contrast * (1 - profile.dim)))
+}
+
 const settled = (landscape: Landscape, hour: Hour, season: Settings['season'] = 'summer') => ({
   ...defaults,
   landscape,
@@ -74,6 +110,39 @@ test('white and grey cards read neutral under clear noon light in every landscap
         for (const gap of lean(card(settings, reflectance)))
           expect(Math.abs(gap)).toBeLessThanOrEqual(2)
     }
+})
+
+const leaves = {
+  fresh: [0.1, 0.17, 0.04],
+  dark: [0.035, 0.06, 0.022],
+  dry: [0.17, 0.2, 0.07],
+} as const satisfies Record<string, Triple>
+
+const leafHues: Record<
+  Landscape,
+  Record<keyof typeof leaves, readonly [sun: number, shade: number]>
+> = {
+  highlands: { fresh: [91.5, 101.3], dark: [97.6, 124], dry: [83.2, 95.7] },
+  alpine: { fresh: [91.3, 103.7], dark: [99.6, 129.6], dry: [83, 99.3] },
+  desert: { fresh: [91.7, 99.6], dark: [99.5, 122.2], dry: [83.4, 93] },
+  forest: { fresh: [91.9, 96.6], dark: [95.9, 113.7], dry: [83.3, 88.7] },
+  canyon: { fresh: [91.4, 100.1], dark: [98.7, 123.9], dry: [83.1, 93.6] },
+  fjord: { fresh: [91.6, 104.5], dark: [100.1, 129.8], dry: [83.4, 100.7] },
+  jungle: { fresh: [91.5, 101], dark: [99.5, 123.7], dry: [83.2, 95.1] },
+}
+
+test('the noon light keeps the green of leaves in sun and in shade', () => {
+  for (const landscape of landscapeIds) {
+    const settings = settled(landscape, { daylight: 'day', weather: 'clear' })
+    const loved = landscape === 'jungle' || landscape === 'forest'
+    for (const kind of ['fresh', 'dark', 'dry'] as const)
+      for (const [index, sunny] of [true, false].entries())
+        expect(
+          Math.abs(
+            leafHue(settings, leaves[kind], sunny) - (leafHues[landscape][kind][index] ?? 0),
+          ),
+        ).toBeLessThan(loved ? 2 : 3)
+  }
 })
 
 test('the clear noon sun and sky add up to white light while shade stays cool', () => {
@@ -122,7 +191,7 @@ const leans: Record<
     dusk: [0, -6],
     night: [-5, 7],
     overcast: [-3, -5],
-    rain: [-5, -6],
+    rain: [-4, -6],
     storm: [-5, -4],
     fog: [-3, -4],
   },

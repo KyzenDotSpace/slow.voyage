@@ -16,7 +16,7 @@ const manifest: StartManifest = {
     ['light.webp', 8000],
     ['first.avif', 9000],
   ],
-  scenes: [[8, 0, -1, -1, 5, 0, 10, 11, 6, 0, -1, -1, 7, 0, -1, -1, 4, 1, -1, -1, 3, 5, -1, -1]],
+  scenes: [[8, 2, -1, -1, 5, 0, 10, 11, 6, 0, -1, -1, 7, 0, -1, -1, 4, 3, -1, -1, 3, 5, -1, -1]],
   files: { 'alpine/summer': 0 },
   shell: [0, 1, 2],
   ultra: 9,
@@ -41,14 +41,14 @@ interface Link {
   onload: () => void
 }
 
-function visit({ link = '4g', streams = true, known = false } = {}) {
+function visit({ link = '4g', streams = true, known = false, hash = '' } = {}) {
   const asked: Link[] = []
   const workers: string[] = []
   const feeds = new Map<string, (bytes: number, done?: boolean) => void>()
   let arrive: (paths: string[]) => void = () => {}
   const page = {
     localStorage: { getItem: () => null },
-    location: { hash: '' },
+    location: { hash },
     navigator: {
       connection: { effectiveType: link },
       hardwareConcurrency: 8,
@@ -167,6 +167,12 @@ test('a first visit takes the half-size pictures, a known visitor the full ones 
   expect(scene(false)).not.toContain('grass.webp')
   expect(scene(true)).toContain('grass.webp')
   expect(scene(true)).not.toContain('first.avif')
+})
+
+test('a guest with an invite asks for no files of a land before the room has named it', () => {
+  const page = visit({ hash: '#room-abcdef' })
+  page.land('ground.js', 'index.js', 'routes.js')
+  expect(names(page.asked)).toEqual(['ultra.js', 'car.glb', 'first.avif', 'rock.webp', 'bark.webp'])
 })
 
 test('a browser that cannot follow streams opens the scene when one code file is left', () => {
