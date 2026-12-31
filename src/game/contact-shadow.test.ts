@@ -21,7 +21,9 @@ import {
   undersideGrid,
 } from './contact-shadow'
 import { neutralInput } from './controls'
+import { crossingsIn } from './crossings'
 import { CarPhysics } from './physics'
+import { standingLevel } from './suspension'
 import { defaults, type Settings, World } from './world'
 
 const vertices = (contactShade.columns + 1) * (contactShade.rows + 1)
@@ -60,7 +62,7 @@ test('the contact shadow drapes over rough ground instead of tilting with the bo
 })
 
 test('the patch spans the footprint with its margin, centred between the overhangs', () => {
-  const flat = { surface: () => ({ height: 2 }) }
+  const flat = { footing: () => ({ height: 2 }) }
   const positions = new Float32Array(vertices * 3)
   const footprint = footprints.pickup
   const patch = contactPatch(flat, { x: 10, s: 100, y: 2, yaw: 0 }, footprint, positions)
@@ -95,7 +97,7 @@ test('the patch spans the footprint with its margin, centred between the overhan
 })
 
 test('the shadow stays on the ground and fades as the car leaves it', () => {
-  const flat = { surface: () => ({ height: 0 }) }
+  const flat = { footing: () => ({ height: 0 }) }
   const positions = new Float32Array(vertices * 3)
   const pose = { x: 0, s: 0, y: 0, yaw: 0 }
   const planted = contactPatch(flat, pose, footprints.touring, positions)
@@ -152,7 +154,7 @@ test('shades and contact patches are stored relative to an anchor near them', ()
   const spot = { x: 3, y: 2, s: far + 4, yaw: 0.4, slopeX: 0, slopeS: 0 }
   const laid = layShade(new Matrix4(), spot, 1, 1, Math.round(far))
   expect(laid.elements[14]).toBeCloseTo(Math.round(far) - spot.s, 9)
-  const flat = { surface: () => ({ height: 1 }) }
+  const flat = { footing: () => ({ height: 1 }) }
   const positions = new Float32Array(vertices * 3)
   contactPatch(flat, { x: 1, s: far, y: 1, yaw: 0.3 }, footprints.touring, positions)
   for (let vertex = 0; vertex < vertices; vertex++)
@@ -228,4 +230,40 @@ test('tyre contact patches are dark at the core and fall to nothing at the edge'
   expect(tyrePatch(0.4, 0)).toBeGreaterThan(0.75)
   expect(tyrePatch(1, 0)).toBe(0)
   expect(tyrePatch(0, 1.3)).toBe(0)
+})
+
+test('under a bridge the shadow and the marks lie on the ground the car stands on', () => {
+  for (const landscape of ['alpine', 'forest', 'canyon', 'fjord'] as const) {
+    const settings: Settings = { ...defaults, landscape }
+    const world = new World(settings)
+    const site = crossingsIn(world, 0, 60000).find(({ kind }) => kind === 'bridge')
+    if (!site) throw new Error(`no bridge in ${landscape}`)
+    const road = world.road(site.s)
+    const car = new CarPhysics(world)
+    car.trunks = () => []
+    car.reset(site.s)
+    const positions = new Float32Array(vertices * 3)
+    const lay = (level: number) => {
+      const patch = contactPatch(world, car, footprints.touring, positions, level)
+      expect(patch.strength).toBeGreaterThan(0.7)
+      return Math.max(...positions.filter((_, index) => index % 3 === 1))
+    }
+    expect(Math.abs(lay(standingLevel(world, car)) - road.y)).toBeLessThan(0.6)
+    car.y = world.height(car.x, car.s)
+    car.suspension.reset(car)
+    car.update(1 / 120, neutralInput, settings)
+    expect(car.y).toBeLessThan(road.y - 5)
+    for (const level of [car.suspension.footing(car), standingLevel(world, car)]) {
+      expect(Math.abs(lay(level) - car.y)).toBeLessThan(2)
+      for (const wheel of car.suspension.wheels) {
+        const ground = world.footing(wheel.x, wheel.s, level)
+        expect(ground.onRoad).toBe(false)
+        expect(Math.abs(ground.height - wheel.ground)).toBeLessThan(0.3)
+      }
+    }
+    for (const under of [1.5, 2.5]) {
+      const level = standingLevel(world, { x: road.x, s: site.s, y: road.y - under })
+      expect(world.footing(road.x, site.s, level).onRoad).toBe(false)
+    }
+  }
 })

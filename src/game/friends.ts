@@ -32,7 +32,7 @@ import { roadCoordinates } from './road'
 import { type RoadBeam, roadBeamLook } from './road-surface'
 import { SignalLamps } from './signal-lamps'
 import { highBeam, relay } from './signals'
-import { Suspension, type WheelState } from './suspension'
+import { Suspension, standingLevel, type WheelState } from './suspension'
 import { leaderAmong, type TrafficBody } from './traffic'
 import { type TrafficVoice, trafficMix } from './traffic-sound'
 import { trackSurface } from './tyre-trail'
@@ -621,7 +621,13 @@ export class Friends {
     this.shine(car, dt)
     if (!shade.visible) return
     const outline = shade.geometry.getAttribute('position')
-    const patch = contactPatch(engine.world, pose, footprint, outline.array as Float32Array)
+    const patch = contactPatch(
+      engine.world,
+      pose,
+      footprint,
+      outline.array as Float32Array,
+      standingLevel(engine.world, pose),
+    )
     shade.position.z = -pose.s
     shade.material.opacity = contactShade.opacity * patch.strength
     outline.needsUpdate = true
@@ -762,9 +768,9 @@ export class Friends {
       }
       const x = pose.x + cos * wheel.localX - sin * wheel.localS
       const s = pose.s + sin * wheel.localX + cos * wheel.localS
-      const ground = engine.world.surface(x, s, pose.y)
+      const ground = engine.world.footing(x, s, standingLevel(engine.world, pose))
       const surface = trackSurface({
-        onRoad: Math.abs(user.offset) < engine.world.roadway.halfWidth,
+        onRoad: ground.onRoad && Math.abs(user.offset) < engine.world.roadway.halfWidth,
         snow: engine.settings.season === 'winter',
         sand: false,
         damp: engine.world.film.dampHere,

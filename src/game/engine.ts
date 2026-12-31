@@ -3057,7 +3057,13 @@ export class RoadEngine {
     )
     bounceTint(this.ambient.groundColor, this.groundField, this.groundShare, this.groundLevel)
     const outline = this.contact.geometry.getAttribute('position')
-    const patch = contactPatch(this.world, p, footprint, outline.array as Float32Array)
+    const patch = contactPatch(
+      this.world,
+      p,
+      footprint,
+      outline.array as Float32Array,
+      p.suspension.footing(p),
+    )
     this.contact.position.z = -p.s
     let count = 0
     for (const wheel of p.suspension.wheels) {

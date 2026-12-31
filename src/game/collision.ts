@@ -4,6 +4,7 @@ import {
   bridgeBays,
   bridgePiers,
   type Crossing,
+  type CrossingWorld,
   crossingAt,
   crossingLayout,
   crossingSpan,
@@ -63,6 +64,7 @@ export interface Trunk {
   mass?: number
   rise?: number
   under?: number
+  wing?: true
 }
 
 export const branchReach = 1.25
@@ -627,6 +629,84 @@ export function underBridgeObstacles(
     for (let course = 0; course <= courses; course++)
       wall(s - thick / 2 + (thick * course) / courses, edge + 0.35, false, spring + 0.4)
   }
+  return found
+}
+
+const wingReach = 30
+
+const wingCache = new WeakMap<Crossing, { offset: number; faces: [Trunk[], Trunk[]] }>()
+
+export function wingPosts(world: CrossingWorld, site: Crossing, outward: 1 | -1) {
+  const { offset } = crossingWall(world, site)
+  let known = wingCache.get(site)
+  if (known?.offset !== offset) {
+    known = { offset, faces: [standWings(world, site, -1), standWings(world, site, 1)] }
+    wingCache.set(site, known)
+  }
+  return known.faces[outward < 0 ? 0 : 1]
+}
+
+function standWings(world: CrossingWorld, site: Crossing, outward: 1 | -1) {
+  const { portal, coping, wing, rows, recess, post, spacing } = crossingLayout.tunnel
+  const face = outward < 0 ? site.start : site.end
+  const road = world.road(face)
+  const wall = crossingWall(world, site).offset
+  const posts: Trunk[] = []
+  for (const side of [-1, 1])
+    for (let along = wall + 0.7; along < wall + wing; along += spacing)
+      for (const row of rows) {
+        const d = row < 0 ? along + recess : along
+        const a = outward * row
+        posts.push({
+          x: road.x + Math.cos(road.yaw) * side * d - Math.sin(road.yaw) * a,
+          s: face + Math.sin(road.yaw) * side * d + Math.cos(road.yaw) * a,
+          radius: post,
+          top: road.y + portal + coping,
+          material: 'masonry',
+          rise: portal,
+          wing: true,
+        })
+      }
+  return posts
+}
+
+const noPosts: readonly Trunk[] = []
+
+export function wingsNear(world: CrossingWorld, s: number): readonly Trunk[] {
+  const site = crossingAt(world, s, wingReach)
+  if (site?.kind !== 'tunnel') return noPosts
+  const fromStart = Math.abs(s - site.start)
+  const fromEnd = Math.abs(s - site.end)
+  if (Math.min(fromStart, fromEnd) > wingReach) return noPosts
+  return wingPosts(world, site, fromStart < fromEnd ? -1 : 1)
+}
+
+export function archObstacles(world: World, pose: Pose & { y: number }, footprint: Footprint) {
+  const found: Obstacle[] = []
+  const site = crossingAt(world, pose.s, 8)
+  if (site?.kind !== 'tunnel') return found
+  const { crown, portal, coping, rows, post: radius, spacing } = crossingLayout.tunnel
+  const wall = crossingWall(world, site).offset
+  const face = pose.s - site.start < site.end - pose.s ? site.start : site.end
+  const road = world.road(face)
+  if (road.y + crown > pose.y + branchReach) return found
+  const outward = face === site.end ? 1 : -1
+  const cos = Math.cos(road.yaw),
+    sin = Math.sin(road.yaw)
+  const posts = Math.ceil((2 * (wall + 0.7)) / spacing)
+  for (const row of rows)
+    for (let post = 1; post < posts; post++) {
+      const across = (wall + 0.7) * ((2 * post) / posts - 1)
+      const out = outward * row
+      const obstacle = trunkObstacle(pose, footprint, {
+        x: road.x + cos * across - sin * out,
+        s: face + sin * across + cos * out,
+        radius,
+        top: road.y + portal + coping,
+        material: 'masonry',
+      })
+      if (obstacle) found.push(obstacle)
+    }
   return found
 }
 

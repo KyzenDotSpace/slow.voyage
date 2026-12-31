@@ -487,8 +487,8 @@ export class World {
     return crossingGround(
       site,
       frame ? s + (frame.s - s) * square : s,
-      frame?.distance ?? offset,
-      frame?.road.y ?? center.y,
+      frame ? offset + (frame.distance - offset) * square : offset,
+      frame ? center.y + (frame.road.y - center.y) * square : center.y,
       shaped,
       this.shapeSeed,
       this.roadway.halfWidth,

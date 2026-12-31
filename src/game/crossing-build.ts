@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import type { Trunk } from './collision'
+import { type Trunk, wingPosts } from './collision'
 import {
   bridgeArch,
   bridgeBays,
@@ -236,7 +236,8 @@ function* tunnelSteps(
   const parts = new Parts()
   const glow = new Parts()
   const solids: Trunk[] = []
-  const { thickness, portal, wing, lamp, spring, crown, lip } = crossingLayout.tunnel
+  const { thickness, back, portal, wing, lamp, spring, crown, lip } = crossingLayout.tunnel
+  const deep = thickness + back
   const wall = crossingWall(world, site).offset
   const [from, to] = clip(start, length, site.start - thickness + 0.1, site.end + thickness - 0.1)
   const arch = vault(wall)
@@ -342,8 +343,8 @@ function* tunnelSteps(
     hole.lineTo(-wall + lip, -0.25)
     hole.closePath()
     shape.holes.push(hole)
-    const face3 = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false })
-    face3.translate(0, 0, outward > 0 ? -0.1 : 0.1 - thickness)
+    const face3 = new THREE.ExtrudeGeometry(shape, { depth: deep, bevelEnabled: false })
+    face3.translate(0, 0, outward > 0 ? -0.1 - back : 0.1 - thickness)
     yield
     parts.add(placed(face3, road, face, start), crossingLook.stone, grains.blocks)
     yield
@@ -352,25 +353,12 @@ function* tunnelSteps(
       road,
       face,
       start,
-      [reach * 2 + 0.4, 0.45, thickness + 0.4],
-      [0, portal + 0.2, outward * (thickness / 2 - 0.1)],
+      [reach * 2 + 0.4, 0.45, deep + 0.4],
+      [0, portal + 0.2, outward * ((thickness - back) / 2 - 0.1)],
       crossingLook.coping,
       grains.smooth,
     )
-    for (const side of [-1, 1])
-      for (let d = wall + 0.7; d < reach; d += 1.1) {
-        const a = outward * (thickness / 2)
-        const x = road.x + Math.cos(road.yaw) * side * d - Math.sin(road.yaw) * a
-        const s = face + Math.sin(road.yaw) * side * d + Math.cos(road.yaw) * a
-        solids.push({
-          x,
-          s,
-          radius: 0.75,
-          top: road.y + portal,
-          material: 'masonry',
-          rise: portal,
-        })
-      }
+    solids.push(...wingPosts(world, site, outward))
   }
   return { parts, glow, solids }
 }

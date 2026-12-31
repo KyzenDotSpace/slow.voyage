@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import * as THREE from 'three'
-import { footprints, railObstacles, underBridgeObstacles } from './collision'
+import { footprints, railObstacles, type Trunk, underBridgeObstacles, wingPosts } from './collision'
 import { neutralInput } from './controls'
 import { crossingParts, crossingSolids } from './crossing-build'
 import {
@@ -261,6 +261,24 @@ describe('crossings', () => {
     }
   })
 
+  test('a car on a hill as high as the wall over a tunnel does not drive across the wall', () => {
+    const settings = { ...defaults, landscape: 'jungle' as const, seed: 1, traffic: 'off' as const }
+    const world = new World(settings)
+    const face = sitesIn(world, 60000).find((site) => site.kind === 'tunnel')?.start ?? 0
+    const road = world.road(face)
+    const car = new CarPhysics(world)
+    car.reset(face)
+    car.x = road.x - Math.sin(road.yaw) * 12
+    car.s = face + Math.cos(road.yaw) * 12
+    car.y = world.height(car.x, car.s)
+    car.yaw = road.yaw + Math.PI
+    car.speed = 20
+    car.suspension.reset(car)
+    expect(car.y - road.y).toBeGreaterThan(crossingLayout.tunnel.portal - 0.5)
+    for (let step = 0; step < 240; step++) car.update(1 / 60, neutralInput, settings)
+    expect(car.y - road.y).toBeGreaterThan(crossingLayout.tunnel.crown)
+  })
+
   test('tunnel walls and parapets are solid barriers', () => {
     for (const kind of ['tunnel', 'bridge'] as const) {
       const { world, site } = first(kind === 'tunnel' ? 'alpine' : 'highlands', kind)
@@ -294,6 +312,116 @@ describe('crossings', () => {
     }
   })
 
+  test('the ground beside a tunnel mouth has no upright step that the wall does not hide', () => {
+    let mouths = 0
+    for (const landscape of ['alpine', 'fjord', 'forest', 'jungle', 'canyon'] as const)
+      for (const seed of [42, 226, 7, 2]) {
+        const world = new World({ ...defaults, landscape, seed })
+        for (const site of sitesIn(world, 32000).filter(({ kind }) => kind === 'tunnel')) {
+          const reach = crossingWall(world, site).offset + crossingLayout.tunnel.wing
+          for (const face of [site.start, site.end]) {
+            mouths++
+            const road = world.road(face)
+            const height = (distance: number, along: number) =>
+              world.height(
+                road.x + Math.cos(road.yaw) * distance - Math.sin(road.yaw) * along,
+                face + Math.sin(road.yaw) * distance + Math.cos(road.yaw) * along,
+              )
+            for (let distance = reach; distance <= 60; distance += 1)
+              for (const side of [-1, 1])
+                for (const along of [-20, -3, 0, 3, 20]) {
+                  const step =
+                    height(side * distance, along + 0.05) - height(side * distance, along - 0.05)
+                  expect(Math.abs(step)).toBeLessThan(0.6)
+                }
+          }
+        }
+      }
+    expect(mouths).toBeGreaterThan(60)
+  })
+
+  test.each(roadWidths)(
+    'the wall over a tunnel mouth stands in the hill, with no gap behind it, on a %s road',
+    (roadWidth) => {
+      for (const landscape of ['alpine', 'canyon', 'fjord', 'jungle', 'forest'] as const) {
+        const world = new World({ ...defaults, landscape, roadWidth })
+        const site = sitesIn(world, 60000).find(({ kind }) => kind === 'tunnel')
+        if (!site) throw new Error(`no tunnel in ${landscape}`)
+        const { tileLength } = groundLayout
+        const material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })
+        const reach = crossingWall(world, site).offset + crossingLayout.tunnel.wing
+        for (const [face, inward] of [
+          [site.start, 1],
+          [site.end, -1],
+        ] as const) {
+          const first = Math.floor((face - 6) / tileLength) * tileLength
+          const drawn = new THREE.Group()
+          for (const tile of new Set([first, Math.floor((face + 6) / tileLength) * tileLength])) {
+            const ground = groundGeometry(world, tile, new THREE.Color(), new THREE.Color())
+            const { body } = crossingParts(world, site, tile, tileLength)
+            for (const part of [ground, body]) {
+              if (!part) continue
+              const mesh = new THREE.Mesh(part, material)
+              mesh.position.z = first - tile
+              drawn.add(mesh)
+            }
+          }
+          drawn.updateMatrixWorld(true)
+          const road = world.road(face)
+          const top = (distance: number, along: number) => {
+            const x = road.x + Math.cos(road.yaw) * distance - Math.sin(road.yaw) * along
+            const s = face + Math.sin(road.yaw) * distance + Math.cos(road.yaw) * along
+            const from = new THREE.Vector3(x, road.y + 80, first - s)
+            const ray = new THREE.Raycaster(from, new THREE.Vector3(0, -1, 0))
+            return ray.intersectObject(drawn)[0]?.point.y ?? Number.NEGATIVE_INFINITY
+          }
+          for (let distance = 0.4 - reach; distance < reach; distance += 1.3) {
+            const hill = top(distance, inward * 3)
+            for (let along = 0; along < 3; along += 0.35)
+              expect(top(distance, inward * along)).toBeGreaterThan(hill - 1)
+          }
+        }
+      }
+    },
+  )
+
+  test('the solid front of the wall over a tunnel has no dents a corner could sink into', () => {
+    const { post, spacing } = crossingLayout.tunnel
+    expect(post - Math.sqrt(post ** 2 - (spacing / 2) ** 2)).toBeLessThan(0.06)
+    const { world, site } = first('canyon', 'tunnel')
+    for (const outward of [-1, 1] as const) {
+      const face = outward < 0 ? site.start : site.end
+      const { yaw, x } = world.road(face)
+      const across = wingPosts(world, site, outward)
+        .map((spot) => Math.cos(yaw) * (spot.x - x) + Math.sin(yaw) * (spot.s - face))
+        .sort((a, b) => a - b)
+      for (const [index, here] of across.entries()) {
+        const next = across[index + 1]
+        if (next === undefined || here * next < 0) continue
+        expect(next - here).toBeLessThan(spacing + 1e-6)
+      }
+    }
+  })
+
+  test('from inside a tunnel no part of the wall over its mouth stands out into the road', () => {
+    const { post, rows } = crossingLayout.tunnel
+    const { world, site } = first('canyon', 'tunnel')
+    const { offset } = crossingWall(world, site)
+    for (const outward of [-1, 1] as const) {
+      const face = outward < 0 ? site.start : site.end
+      const { yaw, x } = world.road(face)
+      const inner = wingPosts(world, site, outward).filter((spot) => {
+        const along = Math.cos(yaw) * (spot.s - face) - Math.sin(yaw) * (spot.x - x)
+        return along * outward < 0
+      })
+      expect(inner.length).toBeGreaterThan(rows.length)
+      for (const spot of inner) {
+        const across = Math.cos(yaw) * (spot.x - x) + Math.sin(yaw) * (spot.s - face)
+        expect(Math.abs(across) - post).toBeGreaterThan(offset + 0.05)
+      }
+    }
+  })
+
   test('portals are solid either side of the opening', () => {
     const { world, site } = first('alpine', 'tunnel')
     const start = Math.floor(site.start / 120) * 120
@@ -310,6 +438,71 @@ describe('crossings', () => {
       expect(beside.every((solid) => solid.material === 'masonry')).toBe(true)
     }
   })
+
+  test.each([-3, 0, 3])('the wall above an opening stops a car from the hill at %s m', (aside) => {
+    const { world, site } = first('canyon', 'tunnel')
+    for (const [face, outward] of [
+      [site.start, -1],
+      [site.end, 1],
+    ] as const) {
+      const car = new CarPhysics(world)
+      const from = face - outward * 6
+      const { road, point, height } = at(world, from, aside)
+      car.reset(from, aside)
+      car.x = point.x
+      car.s = point.s
+      car.y = height
+      car.yaw = road.yaw + (outward < 0 ? Math.PI : 0)
+      car.speed = 5
+      for (let i = 0; i < 180; i++) car.update(1 / 60, neutralInput, world.settings)
+      expect(car.hits).toBeGreaterThan(0)
+      expect((roadCoordinates(world, car.x, car.s).s - face) * outward).toBeLessThan(0)
+      expect(car.y - world.road(face).y).toBeGreaterThan(5)
+    }
+  })
+
+  test.each([-9, -7, 7, 9])(
+    'the wall beside an opening stops a car from the hill at %s m, loaded scenery or not',
+    (aside) => {
+      const { world, site } = first('canyon', 'tunnel')
+      for (const [face, outward] of [
+        [site.start, -1],
+        [site.end, 1],
+      ] as const) {
+        const from = face - outward * 6
+        const { road, point, height } = at(world, from, aside)
+        const tile = Math.floor(face / 120) * 120
+        const solids = [tile - 120, tile, tile + 120].flatMap((start) =>
+          crossingSolids(world, site, start, 120),
+        )
+        expect(solids.length).toBeGreaterThan(0)
+        const roll = (loaded: Trunk[]) => {
+          const car = new CarPhysics(world)
+          car.trunks = () => loaded
+          car.reset(from, aside)
+          car.x = point.x
+          car.s = point.s
+          car.y = height
+          car.yaw = road.yaw + (outward < 0 ? Math.PI : 0)
+          car.speed = 5
+          car.suspension.reset(car)
+          for (let i = 0; i < 360; i++) car.update(1 / 120, neutralInput, world.settings)
+          return car
+        }
+        const car = roll([])
+        expect(car.hits).toBeGreaterThan(0)
+        expect((roadCoordinates(world, car.x, car.s).s - face) * outward).toBeLessThan(0)
+        expect(world.height(car.x, car.s) - car.y).toBeLessThan(0.1)
+        const loaded = roll(solids)
+        expect([loaded.x, loaded.y, loaded.s, loaded.speed]).toEqual([
+          car.x,
+          car.y,
+          car.s,
+          car.speed,
+        ])
+      }
+    },
+  )
 
   test.each([
     ['alpine', 'tunnel'],

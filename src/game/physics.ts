@@ -2,6 +2,7 @@ import { glance, impactShare, leadingContact, resolveBarrierImpulse, wallGlance 
 import { brakeShare, heatBrakes } from './brakes'
 import { bodyFootprint, bodyFor } from './car-bodies'
 import {
+  archObstacles,
   boundaryObstacle,
   branchReach,
   type FenceSpan,
@@ -29,6 +30,7 @@ import {
   type WayOut,
   wadingDrag,
   wayOut,
+  wingsNear,
 } from './collision'
 import { Crosswind } from './crosswind'
 import { cruiseLimits, cruisePedals, reverseDriveFactor } from './cruise'
@@ -728,7 +730,13 @@ export class CarPhysics {
     let pressing = false
     this.pressed *= Math.exp(-dt / fencePush.memory)
     const damage = this.world.fences
+    for (const trunk of wingsNear(this.world, this.s)) {
+      const obstacle = trunkObstacle(this, footprint, trunk)
+      if (obstacle || trunk.top > this.y) posts.push(trunk)
+      if (obstacle) obstacles.push(obstacle)
+    }
     for (const trunk of (this.close ?? this.trunks)(this.s, this.x)) {
+      if (trunk.wing) continue
       if (rideable(trunk, wheelRadius)) {
         if (Math.hypot(trunk.x - this.x, trunk.s - this.s) < within + trunk.radius)
           mounds.push(trunk)
@@ -763,6 +771,7 @@ export class CarPhysics {
       if (!this.pushOver(obstacle, vehicle.mass, dt, strength, fell)) obstacles.push(obstacle)
     }
     this.released = pressing ? 0 : this.released + dt
+    obstacles.push(...archObstacles(this.world, this, footprint))
     if (this.beneath) obstacles.push(...underBridgeObstacles(this.world, this, footprint))
     const level = this.suspension.footing(this)
     const boundary = boundaryObstacle(this.world, this, footprint, level)
