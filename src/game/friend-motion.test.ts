@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import type { CarState } from '../rooms/car-frame'
-import { FriendMotion, type FriendPose, friendMotion } from './friend-motion'
+import { type FriendPose, guessLaw } from './friend-guess'
+import { FriendMotion } from './friend-motion'
 
 const still: FriendPose = {
   x: 0,
@@ -58,7 +59,7 @@ test('a friend who falls silent stops instead of driving on', () => {
   const motion = new FriendMotion()
   motion.receive(packState(0, { ...still, speed: 30 }, 0), 0)
   for (let frame = 0; frame < 300; frame++) motion.step(1 / 60, frame / 60)
-  expect(motion.shown.s).toBeLessThanOrEqual(100 + 30 * friendMotion.reach + 0.01)
+  expect(motion.shown.s).toBeLessThanOrEqual(100 + 30 * guessLaw.reach + 0.01)
   expect(motion.shown.speed).toBe(0)
 })
 
@@ -75,10 +76,10 @@ test('a friend who is heard again after a silence does not slide across the road
   const motion = new FriendMotion()
   motion.receive(packState(0, still, 0), 0)
   motion.step(1 / 60, 0)
-  expect([motion.silent(1.4), motion.silent(1.6)]).toEqual([false, true])
-  motion.receive(packState(2, { ...still, s: 118 }, 0), 2.1)
-  expect(motion.silent(2.1)).toBe(false)
-  motion.step(1 / 60, 2.1)
+  expect([motion.silent(1.8), motion.silent(2)]).toEqual([false, true])
+  motion.receive(packState(2.4, { ...still, s: 118 }, 0), 2.5)
+  expect(motion.silent(2.5)).toBe(false)
+  motion.step(1 / 60, 2.5)
   expect(motion.shown.s).toBe(118)
 })
 
@@ -109,4 +110,21 @@ test.each([
     motion.step(1 / 60, now)
     expect(Math.abs(motion.shown.y - still.y)).toBeLessThan(0.05)
   }
+})
+
+test('a push that no message has answered yet slides and turns a friend less and less', () => {
+  const pushed = (shock: { x: number; s: number; spin: number }) => {
+    const motion = new FriendMotion()
+    motion.receive(packState(0, { ...still, speed: 10 }, 0), 0.3)
+    motion.strike(shock, 0.3)
+    for (let frame = 1; frame <= 40; frame++) motion.step(1 / 60, 0.3 + frame / 60)
+    return motion.shown
+  }
+  const aside = pushed({ x: 8, s: 0, spin: 0 })
+  expect(aside.x).toBeGreaterThan(2)
+  expect(aside.x).toBeLessThan(3.5)
+  expect(aside.lateralSpeed).toBeLessThan(3)
+  const turned = pushed({ x: 0, s: 0, spin: 3 })
+  expect(turned.yaw).toBeLessThan(1.05)
+  expect(turned.yawRate).toBeLessThan(1)
 })

@@ -11,10 +11,12 @@ import { readHitFrame } from './hit-frame'
 import {
   type Choices,
   edition,
+  editions,
   type FromRoom,
   type LineUp,
   type Player,
   type RoomRules,
+  reaches,
   roomClosings,
   roomPath,
   sameRoad,
@@ -367,12 +369,16 @@ export class RoomSession {
     this.friends = new Friends(engine, (at) => this.clock.seconds(at))
     this.keepContact()
     this.friends.onFrame = (frame) => {
-      if (this.there === this.turn && !this.strays() && this.socket.readyState === WebSocket.OPEN)
-        this.socket.send(frame)
+      if (this.there !== this.turn || this.strays() || this.socket.readyState !== WebSocket.OPEN)
+        return false
+      this.socket.send(frame)
+      return true
     }
+    this.keepPace()
     this.friends.welcome([...this.players.values()].map((player) => this.dressed(player)))
     void this.drawFaces()
     this.friends.moved = this.turn > 0
+    this.friends.hosts = () => this.host === this.seat
     this.friends.pushes = (seat) =>
       this.race?.phase !== 'run' || (this.contends(seat) && this.contends(this.seat))
     engine.friends = this.friends
@@ -681,6 +687,7 @@ export class RoomSession {
       this.host = message.host
       this.players.set(player.seat, { ...player, state: before?.state ?? null })
       this.redress(player)
+      this.keepPace()
       this.friends?.tell()
       if (!before) this.tellNews(`${player.name} joined`)
     }
@@ -701,6 +708,7 @@ export class RoomSession {
       this.host = message.host
       this.players.delete(message.seat)
       this.friends?.leave(message.seat)
+      this.keepPace()
       this.ahead.delete(message.seat)
       if (this.placing && !this.ahead.size) this.settle()
       const handed = !hosted && this.host === this.seat ? '. You are the host now' : ''
@@ -736,6 +744,11 @@ export class RoomSession {
     if (!this.engine?.canvas.ownerDocument.hidden) return this.lookAgain()
     if (this.there !== this.turn) this.say({ type: 'ready', turn: this.turn })
     else if (this.gate?.waiting) this.friends?.park()
+  }
+
+  private keepPace() {
+    const everyone = [...this.players.values()]
+    this.friends?.trust(everyone.every(({ edition }) => reaches(edition, editions.guesses)))
   }
 
   private contends(seat: number) {
@@ -867,6 +880,7 @@ export class RoomSession {
     this.obey(rules)
     this.players.clear()
     for (const player of players) this.players.set(player.seat, { ...player, state: null })
+    this.keepPace()
     this.friends?.welcome([...this.players.values()].map((player) => this.dressed(player)))
     void this.drawFaces()
     this.race = race ?? null

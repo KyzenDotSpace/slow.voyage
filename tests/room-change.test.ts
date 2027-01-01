@@ -3,8 +3,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { carriedOn, courseOf, lineUpRules } from '../server/line-up'
 import { linedUp } from '../src/game/line-up'
 import type { Settings } from '../src/game/world'
-import { type LineUp, newRoomCode, roomLimits, usualRules } from '../src/rooms/protocol'
+import { edition, type LineUp, newRoomCode, roomLimits, usualRules } from '../src/rooms/protocol'
 import { looseLink } from './loose-link'
+import { Guest } from './room-guest'
 import { borrowPage, Page } from './room-page'
 import { roomServer } from './room-server'
 
@@ -100,7 +101,7 @@ async function company(slowness: readonly number[], apart = 0) {
       }),
     ),
   )
-  return { pages, close }
+  return { pages, close, code }
 }
 
 async function watch(pages: readonly Page[], seconds: number, touching = false) {
@@ -203,6 +204,51 @@ test('a new car is on the road before the mirror has met it, and only then in th
     close()
     giveBackAll()
   }
+}, 60000)
+
+test('an old page in the room gets every frame as before, and the others save theirs without one', async () => {
+  const { pages, close, code } = await company([100, 100])
+  const [one, other] = pages as [Page, Page]
+  const sent = pages.map((page) => {
+    const socket = Reflect.get(page.session as object, 'socket') as WebSocket
+    const send = socket.send
+    const count = { cars: 0 }
+    socket.send = (data) => {
+      if (typeof data !== 'string') count.cars++
+      send.call(socket, data)
+    }
+    return count
+  })
+  let before: number | null = null
+  let jump = 0
+  const watching = setInterval(() => {
+    const shown = other.session?.standing(1)
+    if (!shown) return
+    const off = shown.ahead - (one.physics.s - other.physics.s)
+    if (before !== null) jump = Math.max(jump, Math.abs(off - before))
+    before = off
+  }, 1000 / 60)
+  const rates = async () => {
+    for (const count of sent) count.cars = 0
+    await Bun.sleep(4000)
+    return sent.map(({ cars }) => cars / 4)
+  }
+  await Bun.sleep(4000)
+  jump = 0
+  const saving = await rates()
+  Guest.site = server.site
+  const { guest, welcome } = await Guest.enter(code, 'old', forest, 3)
+  await Bun.sleep(500)
+  const asBefore = await rates()
+  guest.socket.close()
+  await Bun.sleep(500)
+  const again = await rates()
+  clearInterval(watching)
+  close()
+  expect(welcome.players.map(({ edition }) => edition)).toEqual([edition, edition])
+  for (const rate of [...saving, ...again]) expect(rate).toBeLessThan(6)
+  for (const rate of asBefore) expect(rate).toBeGreaterThan(18)
+  expect(jump).toBeLessThan(1)
 }, 60000)
 
 test('a friend who falls silent while driving is no wall where they were last seen', async () => {
@@ -344,7 +390,7 @@ test('a full room of parked cars stays far below the message limit', async () =>
   await Bun.sleep(5000)
   close()
   for (const { all } of sent) {
-    expect(all / 5).toBeGreaterThan(1)
+    expect(all / 5).toBeGreaterThan(0.7)
     expect(all / 5).toBeLessThan(roomLimits.perSecond / 20)
   }
 }, 40000)

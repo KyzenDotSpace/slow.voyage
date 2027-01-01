@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
-import { writeHitFrame } from '../src/rooms/hit-frame'
+import { writeCarFrame } from '../src/rooms/car-frame'
+import { joinFrames, writeHitFrame } from '../src/rooms/hit-frame'
 import { edition, newRoomCode, roomClosings, roomLimits, usualRules } from '../src/rooms/protocol'
 import { car, Guest } from './room-guest'
 import { roomServer } from './room-server'
@@ -33,7 +34,7 @@ test.concurrent('a friend arrives in the world of the room and sees who is there
   const { guest: friend, welcome } = await Guest.enter(code, 'friend', { seed: 9 })
   expect(welcome).toMatchObject({ seat: 2, host: 1, world: { seed: 7 } })
   expect(welcome.players).toEqual([
-    { seat: 1, name: 'host', twin: 0, look: { vehicle: 'touring' }, current: false },
+    { seat: 1, name: 'host', twin: 0, look: { vehicle: 'touring' }, current: false, edition: 0 },
   ])
   expect((await host.hear('joined')).player.seat).toBe(2)
   friend.drive(4)
@@ -128,6 +129,24 @@ test.concurrent('a hit reaches only the driver who was hit', async () => {
   await Bun.sleep(200)
   for (const guest of [friend, third])
     expect(guest.heard.filter((message) => message.type === 'hit')).toEqual([])
+  for (const guest of guests) guest.socket.close()
+}, 20000)
+
+test.concurrent('a place and its blows in one message reach everybody they are meant for', async () => {
+  const code = newRoomCode()
+  const guests = []
+  for (const name of ['host', 'friend', 'third']) guests.push((await Guest.enter(code, name)).guest)
+  const [host, friend, third] = guests as [Guest, Guest, Guest]
+  const shock = { x: 1.25, s: -9.5, spin: 0.4 }
+  const blows = [1, 2, 9].map((seat) => writeHitFrame(seat, shock))
+  friend.socket.send(joinFrames(writeCarFrame(car(4, 300)), blows))
+  expect(await host.hear('hit')).toEqual({ type: 'hit', seat: 2, shock })
+  for (const guest of [host, third])
+    expect(await guest.hear('car')).toMatchObject({ seat: 2, state: { x: 4, s: 300 } })
+  await Bun.sleep(200)
+  for (const guest of [friend, third])
+    expect(guest.heard.filter((message) => message.type === 'hit')).toEqual([])
+  expect(friend.heard.filter((message) => message.type === 'car')).toEqual([])
   for (const guest of guests) guest.socket.close()
 }, 20000)
 

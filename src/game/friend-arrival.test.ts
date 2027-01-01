@@ -1,12 +1,19 @@
-import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { afterAll, beforeAll, expect, mock, spyOn, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
+import { createElement } from 'react'
+import { renderToString } from 'react-dom/server'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { CarState } from '../rooms/car-frame'
+import { ranked } from '../rooms/race'
+import { RoomSession } from '../rooms/room-session'
 import { bodyFootprint } from './car-bodies'
 import type { RoadEngine } from './engine'
 import { Friends } from './friends'
 import { defaults, type Settings, World } from './world'
+
+mock.module('./sound-worklet.ts?worker&url', () => ({ default: 'worklet.js' }))
+const { useDrive } = await import('../useDrive')
 
 const realLoad = GLTFLoader.prototype.load
 const hadDocument = 'document' in globalThis
@@ -117,7 +124,7 @@ function meeting(vehicle: Settings['vehicle']) {
     for (let turn = 0; turn < 2000 && !cars.get(1)?.model; turn++)
       await new Promise((resolve) => setTimeout(resolve, 10))
   }
-  return { friends, wait, seen, stopped, built, engine, skies }
+  return { friends, state, wait, seen, stopped, built, engine, skies }
 }
 
 test.each(['touring', 'hatchback', 'supercar'] as const)(
@@ -189,3 +196,106 @@ test('a car whose file neither comes nor fails never becomes an unseen wall', as
   }
   friends.dispose()
 })
+
+const moments = ['the first message', 'a way back', 'a long silence'] as const
+
+const heardAfter = (moment: (typeof moments)[number]) => {
+  lateFiles()
+  const { friends, state, engine } = meeting('touring')
+  const now = state()
+  const elsewhere = { ...now, s: now.s + 5000, speed: 20 }
+  if (moment === 'a way back') {
+    friends.receive(1, elsewhere)
+    friends.frame(step, step, 0, now.time)
+    friends.forget()
+    expect(friends.standing(1)).toBeNull()
+  }
+  if (moment === 'a long silence') {
+    friends.receive(1, { ...elsewhere, time: now.time - 10 })
+    friends.frame(step, step, 0, now.time)
+  }
+  friends.receive(1, now)
+  return { friends, engine }
+}
+
+test.each(moments)('after %s the list has the right distance before the next picture', (moment) => {
+  const { friends } = heardAfter(moment)
+  const before = friends.standing(1)
+  friends.frame(step, step, 0, 0)
+  expect(before).toEqual({ ahead, speed: 0 })
+  expect(friends.standing(1)).toEqual({ ahead, speed: 0 })
+  friends.dispose()
+})
+
+test('a friend in front keeps first place in the race before the next picture', () => {
+  const { friends } = heardAfter('the first message')
+  const runner = { time: null, out: null }
+  const rows = ranked(
+    [
+      { ...runner, seat: 0, ahead: 0 },
+      { ...runner, seat: 1, ahead: friends.standing(1)?.ahead ?? Number.NEGATIVE_INFINITY },
+    ],
+    [1, 0],
+  )
+  expect(rows.map(({ seat }) => seat)).toEqual([1, 0])
+  friends.dispose()
+})
+
+class SilentSocket extends EventTarget {
+  static readonly CONNECTING = 0
+  static readonly OPEN = 1
+  static readonly CLOSING = 2
+  static readonly CLOSED = 3
+  readonly readyState = SilentSocket.CONNECTING
+  send() {}
+  close() {}
+}
+
+test.each(moments)(
+  'after %s Catch up goes to the friend before the next picture',
+  async (moment) => {
+    const { friends, engine } = heardAfter(moment)
+    const { WebSocket, location, history } = globalThis
+    Object.assign(globalThis, {
+      WebSocket: SilentSocket,
+      location: new URL('http://localhost/'),
+      history: { replaceState() {} },
+    })
+    let session: RoomSession | undefined
+    const standing = spyOn(RoomSession.prototype, 'standing').mockImplementation(function (
+      this: RoomSession,
+      seat: number,
+    ) {
+      session = this
+      return friends.standing(seat)
+    })
+    try {
+      let drive: ReturnType<typeof useDrive> | undefined
+      renderToString(
+        createElement(() => {
+          drive = useDrive()
+          return null
+        }),
+      )
+      if (!drive) throw new Error('The game did not start')
+      const arrivals: number[] = []
+      const { physics } = engine
+      drive.engine.current = {
+        physics,
+        travelTo: (s: number) => void arrivals.push(s),
+      } as unknown as RoadEngine
+      drive.room.open('Ben')
+      for (let turn = 0; turn < 200 && !drive.room.standing(1); turn++) await Bun.sleep(10)
+      drive.room.catchUp(1)
+      drive.engine.current = null
+      expect(arrivals).toHaveLength(1)
+      expect(arrivals[0]).toBeGreaterThan(physics.s)
+      expect(arrivals[0]).toBeLessThan(physics.s + ahead)
+    } finally {
+      session?.close()
+      standing.mockRestore()
+      Object.assign(globalThis, { WebSocket, location, history })
+      friends.dispose()
+    }
+  },
+)

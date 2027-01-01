@@ -23,7 +23,8 @@ export function borrowPage(site: string) {
   const { WebSocket: Plain, location, document } = globalThis
   class FromSite extends Plain {
     constructor(url: string | URL, protocols?: string | string[]) {
-      super(url, { headers: { origin: site }, protocols } as never)
+      const given = typeof protocols === 'string' || Array.isArray(protocols)
+      super(url, { headers: { origin: site }, ...(given && { protocols }) } as never)
     }
   }
   Object.assign(globalThis, {
@@ -207,6 +208,6 @@ export class Page {
       this.friends?.collide(physics, bodyFootprint(settings), step, now / 1000)
       this.hits += physics.hits - before
     }
-    this.friends?.frame(elapsed, elapsed, this.panel ? carFlags.held : 0, now / 1000)
+    this.friends?.frame(elapsed, elapsed, this.panel ? carFlags.held : 0, now / 1000, this.spare)
   }
 }

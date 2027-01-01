@@ -8,6 +8,7 @@ export const crashLaw = {
   above: 3,
   window: 0.6,
   every: 0.05,
+  pressed: { window: 1.3, every: 0.5, hard: 0.9, over: 0.1 },
   least: 0.25,
   most: 70,
 } as const
@@ -173,24 +174,36 @@ export class CrashLedger {
   private told: { at: number; shock: Shock }[] = []
   private owed: Shock = { x: 0, s: 0, spin: 0 }
   private sent = Number.NEGATIVE_INFINITY
+  private touched = Number.NEGATIVE_INFINITY
 
   struck(mine: Shock, theirs: Shock, now: number) {
+    this.touched = now
     this.felt.push({ at: now, shock: mine })
     this.owed = sum([{ shock: this.owed }, { shock: theirs }])
   }
 
-  due(now: number) {
+  ready(now: number, sparing = false) {
+    const size = Math.hypot(this.owed.x, this.owed.s)
+    const { least, pressed } = crashLaw
+    const light = sparing && size < pressed.hard
+    if (light && now - this.touched > pressed.over) this.owed = { x: 0, s: 0, spin: 0 }
+    const every = light ? pressed.every : crashLaw.every
+    return Math.hypot(this.owed.x, this.owed.s) >= least && now - this.sent >= every
+  }
+
+  take(now: number) {
     const { owed } = this
-    if (Math.hypot(owed.x, owed.s) < crashLaw.least || now - this.sent < crashLaw.every) return null
+    if (Math.hypot(owed.x, owed.s) < crashLaw.least) return null
     this.sent = now
     this.owed = { x: 0, s: 0, spin: 0 }
     return owed
   }
 
-  hear(shock: Shock, now: number): Shock | null {
+  hear(shock: Shock, now: number, sparing = false): Shock | null {
+    const window = sparing ? crashLaw.pressed.window : crashLaw.window
     const size = Math.hypot(shock.x, shock.s)
     if (!size || size > crashLaw.most) return null
-    const recent = ({ at }: { at: number }) => now - at < crashLaw.window
+    const recent = ({ at }: { at: number }) => now - at < window
     this.felt = this.felt.filter(recent)
     this.told = this.told.filter(recent)
     this.told.push({ at: now, shock })

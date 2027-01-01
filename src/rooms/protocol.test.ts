@@ -1,6 +1,15 @@
 import { expect, test } from 'bun:test'
 import { decodeSpot } from '../game/share'
-import { newRoomCode, readInvite, readRoomHash, roomCodePattern, roomHash } from './protocol'
+import {
+  edition,
+  editions,
+  newRoomCode,
+  reaches,
+  readInvite,
+  readRoomHash,
+  roomCodePattern,
+  roomHash,
+} from './protocol'
 
 test('an invite link leads back to its room and is not taken for a shared spot', () => {
   for (let index = 0; index < 200; index++) {
@@ -22,4 +31,10 @@ test('a friend can paste the whole link or type the code', () => {
     expect(readInvite(text)).toBe(code)
   for (const text of ['', 'k7m2', 'https://slow.voyage/', 'k7m2qx9a0'])
     expect(readInvite(text)).toBeNull()
+})
+
+test('a page the room says nothing about counts as an old one', () => {
+  expect(reaches(undefined, editions.guesses)).toBe(false)
+  expect(reaches(3, editions.guesses)).toBe(false)
+  expect(reaches(edition, editions.guesses)).toBe(true)
 })
