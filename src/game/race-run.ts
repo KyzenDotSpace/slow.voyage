@@ -123,6 +123,10 @@ export class RaceRun {
       })
   }
 
+  get own() {
+    return this.time
+  }
+
   get left() {
     return this.line === null ? null : Math.max(0, this.line - this.engine.physics.s)
   }

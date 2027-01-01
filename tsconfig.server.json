@@ -10,5 +10,5 @@
     "noEmit": true,
     "types": ["@cloudflare/workers-types"]
   },
-  "include": ["server/*.ts", "pages/functions/**/*.ts"]
+  "include": ["server/*.ts", "pages/functions/**/*.ts", "tests/worker/*.ts"]
 }

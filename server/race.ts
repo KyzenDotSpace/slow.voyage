@@ -7,8 +7,8 @@ export const raceRules = {
   lead: 4000,
   close: 60000,
   back: 10000,
-  wait: 120000,
-  perKilometre: 180000,
+  wait: raceTimes.wait * 1000,
+  perKilometre: raceTimes.perKilometre * 1000,
   slack: 2000,
   least: 2,
 } as const

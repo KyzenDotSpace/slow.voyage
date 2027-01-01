@@ -4,7 +4,7 @@ export const raceGoals = [2, 5, 10, 'knockout', 'farthest'] as const
 export type RaceGoal = (typeof raceGoals)[number]
 export const cupSizes = [1, 3, 5] as const
 export type CupSize = (typeof cupSizes)[number]
-export const raceTimes = { round: 30, farthest: 180 } as const
+export const raceTimes = { round: 30, farthest: 180, wait: 120, perKilometre: 180 } as const
 
 export interface RacePlan {
   goal: RaceGoal
