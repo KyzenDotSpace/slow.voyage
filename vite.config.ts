@@ -8,7 +8,7 @@ import { reviewFiles } from './scripts/review-plugin.ts'
 
 export default defineConfig({
   server: {
-    host: '0.0.0.0',
+    host: '127.0.0.1',
     port: 3002,
     strictPort: true,
     proxy: { '/rooms': { target: 'http://localhost:8787', ws: true } },
