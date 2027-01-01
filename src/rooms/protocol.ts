@@ -16,6 +16,8 @@ export const roomClosings = {
   removed: 4003,
   closed: 4004,
   moved: 4005,
+  quiet: 4006,
+  refused: 4007,
 } as const
 
 export const roomPath = { party: 'room', prefix: 'rooms' } as const

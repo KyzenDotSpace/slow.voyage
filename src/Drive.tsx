@@ -573,11 +573,13 @@ export function Drive() {
         </Modal>
       )}
       {started && settings.callouts && <CalloutBanner callouts={callouts} />}
-      {started && room.view && (room.view.drivers.length > 0 || room.view.result) && (
-        <Suspense>
-          <RoomHud room={room} view={room.view} units={settings.units} color={settings.color} />
-        </Suspense>
-      )}
+      {started &&
+        room.view &&
+        (room.view.drivers.length > 0 || room.view.racing || room.view.result) && (
+          <Suspense>
+            <RoomHud room={room} view={room.view} units={settings.units} color={settings.color} />
+          </Suspense>
+        )}
       <HudCards />
     </main>
   )

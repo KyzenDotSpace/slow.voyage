@@ -5,13 +5,14 @@ const pathWithNode = (process.env.PATH ?? '')
   .filter((folder) => !basename(folder).startsWith('bun-node'))
   .join(delimiter)
 
-export async function roomServer(port: number, place: string) {
+export async function roomServer(port: number, place: string, main: readonly string[] = []) {
   const site = `http://localhost:${port}`
   const server = Bun.spawn(
     [
       'bun',
       'run',
       'rooms',
+      ...main,
       '--port',
       String(port),
       '--inspector-port',

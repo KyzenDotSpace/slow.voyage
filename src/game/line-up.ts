@@ -44,6 +44,8 @@ export class LineUpGate {
   private plan: LineUp | null = null
   private placed = false
   private told = false
+  private guest: number | null = null
+  private fetched = false
 
   constructor(
     private readonly engine: RoadEngine,
@@ -51,7 +53,11 @@ export class LineUpGate {
   ) {}
 
   get waiting() {
-    return this.plan !== null
+    return this.plan !== null || this.fetched
+  }
+
+  get fetching() {
+    return this.guest !== null || this.fetched
   }
 
   take(turn: number, seat: number, plan: LineUp | null) {
@@ -72,7 +78,20 @@ export class LineUpGate {
   }
 
   release() {
-    this.plan = null
+    this.plan = this.guest = null
+    this.fetched = false
+  }
+
+  fetch(s: number) {
+    this.guest = s
+    this.told = false
+  }
+
+  private leftGarage() {
+    const { engine } = this
+    if (!engine.workshop.active) return true
+    if (!engine.skipGarage()) engine.leaveGarage()
+    return false
   }
 
   private place(plan: LineUp) {
@@ -89,19 +108,24 @@ export class LineUpGate {
     if (links.asking()) return 0
     if (!this.told && links.settled()) {
       if (plan && !this.placed) {
-        if (engine.workshop.active) {
-          if (!engine.skipGarage()) engine.leaveGarage()
-          return 0
-        }
+        if (!this.leftGarage()) return 0
         engine.crossfade.capture()
         this.place(plan)
         this.placed = true
+      } else if (this.guest !== null) {
+        if (!this.leftGarage()) return 0
+        engine.crossfade.capture()
+        engine.travelTo(clearRoad(engine.world, this.guest))
+        this.fetched = true
       }
+      this.guest = null
       if (engine.roadDrawn) {
         this.told = true
+        this.fetched = false
         links.ready(this.turn)
       }
     }
+    if (this.fetched) return 0
     if (!plan || !this.placed) return Number.POSITIVE_INFINITY
     const now = links.clock(seconds * 1000)
     if (!this.told || plan.start === null || now === null) return 0

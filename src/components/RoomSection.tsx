@@ -66,6 +66,12 @@ function Standing({
   return <small>{standing ? standingWords(standing.ahead, standing.speed, units) : 'Away'}</small>
 }
 
+function standingOf({ alone, linked, host }: RoomView) {
+  if (alone) return 'No connection'
+  if (!linked) return 'Connecting'
+  return host ? 'You, host' : 'You'
+}
+
 function RaceChoices({ room, racing }: { room: RoomControls; racing: boolean }) {
   const [plan, setPlan] = useState<RacePlan>({ goal: raceGoals[0], races: 1, sameCar: false })
   if (racing)
@@ -262,7 +268,7 @@ export function RoomSection({ room, settings }: { room: RoomControls; settings: 
               if (event.key === 'Enter') event.currentTarget.blur()
             }}
           />
-          <small>{!view.linked ? 'Connecting' : view.host ? 'You, host' : 'You'}</small>
+          <small>{standingOf(view)}</small>
         </li>
         {view.drivers.map((driver) => (
           <li key={driver.seat}>
@@ -303,8 +309,8 @@ export function RoomSection({ room, settings }: { room: RoomControls; settings: 
         </>
       ) : (
         <>
-          {view.rules.journey === 'host' && <p>The host picks the journey.</p>}
-          {!view.rules.autodrive && <p>Autodrive is off in this room.</p>}
+          {view.rules.journey === 'host' && !view.alone && <p>The host picks the journey.</p>}
+          {!view.rules.autodrive && !view.alone && <p>Autodrive is off in this room.</p>}
         </>
       )}
       <button type="button" className="secondary-button" onClick={room.leave}>

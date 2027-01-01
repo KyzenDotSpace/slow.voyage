@@ -84,6 +84,30 @@ test('a car drives on the old road until the new one replaces it, then is held u
   expect(log.filter((entry) => entry.startsWith('ready'))).toHaveLength(1)
 })
 
+test('a guest who joins late is set down behind the others under the cover and drives on once the road is drawn', () => {
+  const { gate, state, log } = gated()
+  gate.take(3, 1, null)
+  gate.open(0)
+  log.length = 0
+  state.settled = state.drawn = false
+  expect(gate.fetching).toBe(false)
+  gate.fetch(1000)
+  expect(gate.fetching).toBe(true)
+  expect(gate.open(0)).toBe(Number.POSITIVE_INFINITY)
+  expect(log).toEqual([])
+  state.settled = true
+  expect(gate.open(0)).toBe(0)
+  expect(gate.waiting).toBe(true)
+  expect(log).toEqual(['faded', 'placed'])
+  expect(gate.open(0)).toBe(0)
+  expect(gate.fetching).toBe(true)
+  state.drawn = true
+  expect(gate.open(0)).toBe(Number.POSITIVE_INFINITY)
+  expect(gate.waiting).toBe(false)
+  expect(gate.fetching).toBe(false)
+  expect(log).toEqual(['faded', 'placed', 'ready 3'])
+})
+
 test('whoever changes the road is held from that moment until the room has answered', () => {
   const { gate, state, log } = gated()
   state.asking = true

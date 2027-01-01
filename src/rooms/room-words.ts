@@ -1,5 +1,5 @@
 import type { Settings } from '../game/world'
-import type { Race } from './race'
+import { clockWords, type Race } from './race'
 
 const measures = {
   km: { small: 1, smallUnit: 'm', large: 1000, largeUnit: 'km', pace: 3.6, paceUnit: 'km/h' },
@@ -51,6 +51,25 @@ export function raceNews({
         ? 'Who gets farthest in 3 minutes'
         : `A race over ${goal} km`
   return races > 1 ? `Race ${race} of ${races}. ${words}` : words
+}
+
+export function offlineWords(ending = 'You keep driving alone') {
+  return `Friends are out of reach. ${ending}.`
+}
+
+export function aloneEnding(
+  time: number | null,
+  driven: number | null = null,
+  units: Settings['units'] = 'km',
+) {
+  if (time !== null) return `You finished in ${clockWords(time)}`
+  return driven === null ? 'The race is over' : `Time is up, you got ${gapWords(driven, units)} far`
+}
+
+export function returnWords(friends: boolean, moved: boolean) {
+  if (moved)
+    return friends ? 'Friends are back. This is their road now' : 'This is the road of the room now'
+  return friends ? 'Friends are back' : null
 }
 
 const journeyWords: Partial<Record<keyof Settings, string>> = {

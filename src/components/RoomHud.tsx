@@ -45,8 +45,8 @@ function Standings({
     const timer = setInterval(() => setBoard(read.current()), boardEvery)
     return () => clearInterval(timer)
   }, [])
-  if (!board || board.rows.length < 2) return null
-  const { rows } = board
+  if (!board || (board.rows.length < 2 && !board.alone)) return null
+  const { rows, alone } = board
   const mine = rows.findIndex((row) => row.me)
   return (
     <button
@@ -56,7 +56,7 @@ function Standings({
       aria-label={folded ? 'Show the standings' : 'Fold the standings'}
       onClick={() => setFolded(!folded)}
     >
-      {folded ? (
+      {folded && !alone ? (
         <span>{mine < 0 ? `${rows.length} racing` : `${mine + 1} of ${rows.length}`}</span>
       ) : (
         shownRows(rows.length, mine).map((index) => {
@@ -64,7 +64,7 @@ function Standings({
           if (!row) return null
           return (
             <span key={row.seat} className="standings-row" data-me={row.me}>
-              <small>{index + 1}</small>
+              {!alone && <small>{index + 1}</small>}
               <Face name={row.name} twin={row.twin} color={row.color} />
               <b>{row.name}</b>
               {row.seat === leader && <Crown />}

@@ -130,6 +130,10 @@ export function useDrive() {
     } catch {}
   }
   const choose = (changes: Partial<Settings>) => {
+    if (room.current?.leaves(changes)) {
+      leaveRoom()
+      announce('You left the room for another road')
+    }
     const allowed = room.current?.permit(changes) ?? changes
     if (allowed !== changes)
       announce(room.current?.racing ? 'Not during a race' : 'Only the host picks the journey here')
@@ -292,22 +296,28 @@ export function useDrive() {
         },
       }),
     )
-  const enterRoom = async (code: string, name: string) => {
+  const enterRoom = async (code: string, name: string, mine: boolean) => {
     const { RoomSession } = await import('./rooms/room-session')
-    const session = new RoomSession(code, name, settingsRef.current, {
-      onView: (view) => {
-        if (room.current === session) setRoomView(view)
+    const session = new RoomSession(
+      code,
+      name,
+      settingsRef.current,
+      {
+        onView: (view) => {
+          if (room.current === session) setRoomView(view)
+        },
+        onWorld: (world) => handlers.current.applySettings(world),
+        onCar: (car) => handlers.current.applySettings(car),
+        onNews: announce,
+        onCall: () => handlers.current.answerCall(),
+        onEnd: (words) => {
+          if (room.current !== session) return
+          handlers.current.leaveRoom()
+          announce(words)
+        },
       },
-      onWorld: (world) => handlers.current.applySettings(world),
-      onCar: (car) => handlers.current.applySettings(car),
-      onNews: announce,
-      onCall: () => handlers.current.answerCall(),
-      onEnd: (words) => {
-        if (room.current !== session) return
-        handlers.current.leaveRoom()
-        announce(words)
-      },
-    })
+      mine,
+    )
     room.current = session
     history.replaceState(null, '', roomHash(code))
     return session
@@ -334,16 +344,15 @@ export function useDrive() {
       ?.writeText(location.href)
       .then(() => announce('Invite link copied. Send it to your friends', 5000))
       .catch(() => announce('The invite link is in your address bar'))
-  const joinRoom = async (code: string, name: string) => {
+  const joinRoom = async (code: string, name: string, mine = false) => {
     enteringRoom.current = true
-    const session = await enterRoom(code, name).finally(() => {
+    const session = await enterRoom(code, name, mine).finally(() => {
       enteringRoom.current = false
     })
     const arrival = await session.arrival
     if (room.current !== session) return null
-    if (!arrival) throw new Error('The room did not answer')
-    handlers.current.applySettings({ traffic: 'off' })
-    return { session, spot: arrival.spot }
+    if (arrival) handlers.current.applySettings({ traffic: 'off' })
+    return { session, spot: arrival?.spot ?? null }
   }
   const acceptInvite = async (code: string) => {
     const name = (wasInRoom(code) && loadName()) || (await askName(true))
@@ -357,7 +366,7 @@ export function useDrive() {
     history.replaceState(null, '', roomHash(code))
     copyInvite()
     try {
-      const joined = await joinRoom(code, name)
+      const joined = await joinRoom(code, name, true)
       if (joined && engine.current) joined.session.attach(engine.current)
     } catch {
       leaveRoom()
