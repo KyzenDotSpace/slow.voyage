@@ -74,10 +74,82 @@ test('the land says when its ground and road need new programs, and only then', 
   terrain.dispose()
 })
 
+test('trees and fences stay solid after a change of season until their own piece is laid again', () => {
+  const world = new World({ ...defaults, landscape: 'forest', season: 'summer' })
+  const terrain = new Terrain(new THREE.Scene(), world, 'low', false)
+  const s = 1000
+  const { x } = world.road(s)
+  const tile = Math.floor(s / 120)
+  while (!terrain.tiles.has(tile)) terrain.prime(s, 20, x)
+  const before = terrain.solidsOf(tile)
+  expect(before?.length).toBeGreaterThan(0)
+  const settings = { ...world.settings, units: 'mi' as const }
+  terrain.keepSolids(s, x)
+  world.settings = settings
+  terrain.refresh(settings, 'low')
+  expect(terrain.trunks.size).toBe(0)
+  expect(terrain.solidsOf(tile)).toBe(before)
+  while (!terrain.tiles.has(tile)) terrain.prime(s, 20, x)
+  expect(terrain.solidsOf(tile)).toBe(terrain.trunks.get(tile))
+  terrain.dropSolids()
+  expect(terrain.solidsOf(tile)).toEqual(before)
+  terrain.dispose()
+})
+
+const everyPiece = { at: 1000, turns: 4000 } as const
+
+function whole(season: Settings['season']) {
+  const world = new World({ ...defaults, landscape: 'forest', season })
+  const terrain = new Terrain(new THREE.Scene(), world, 'low', false)
+  const s = everyPiece.at
+  const { x } = world.road(s)
+  const laid = () =>
+    terrain.tiles.size > 0 &&
+    Reflect.get(terrain, 'builds').size === 0 &&
+    !terrain.rebuilding &&
+    !terrain.scenery.field.waiting &&
+    terrain.scenery.field.pending === 0
+  const settle = () => {
+    terrain.update(s, 0, s, x)
+    for (let turn = 0; turn < everyPiece.turns && !laid(); turn++) terrain.update(s, 0, s, x)
+    expect(laid()).toBe(true)
+  }
+  settle()
+  return {
+    ...{ world, terrain, settle, s, x },
+    solids: () => [...terrain.trunksNear(s, x)].map((trunk) => [trunk.x, trunk.s, trunk.top]),
+  }
+}
+
+test.each([
+  ['summer', 'winter'],
+  ['winter', 'summer'],
+] as const)(
+  'once every piece is back from %s to %s the solids are those of a land loaded so',
+  (from, to) => {
+    const { world, terrain, settle, solids, s, x } = whole(from)
+    const before = solids()
+    const settings = { ...world.settings, season: to }
+    terrain.keepSolids(s, x)
+    world.settings = settings
+    terrain.refresh(settings, 'low')
+    expect(solids()).toEqual(expect.arrayContaining(before))
+    settle()
+    const fresh = whole(to)
+    expect(fresh.solids()).not.toEqual(before)
+    expect(Reflect.get(terrain, 'kept')).toBe(null)
+    expect(solids()).toEqual(fresh.solids())
+    terrain.dispose()
+    fresh.terrain.dispose()
+  },
+)
+
 test('new programs of the land are made ready before the scene is drawn again', async () => {
   const engine = await Bun.file(new URL('./engine.ts', import.meta.url)).text()
   const change = engine.slice(engine.indexOf('  setSettings('), engine.indexOf('  async warmLand('))
   expect(change).toContain('renewed = this.terrain.refresh(')
+  expect(change).toContain('if (roadChange) this.terrain.dropSolids()')
+  expect(change).toContain('else if (refresh) this.terrain.keepSolids(')
   expect(change).toContain('if (landChange && this.rendered) void this.warmLand()')
   expect(change).toContain(
     'else if (renewed && this.rendered) void this.warmLand(this.terrain.groundSpecimens())',

@@ -61,6 +61,7 @@ function meeting(vehicle: Settings['vehicle']) {
   const start = 2000
   const road = world.road(start)
   const physics = { x: road.x, s: start, y: road.y, yaw: road.yaw, speed: 0 }
+  const skies = new Map<THREE.Object3D, THREE.Texture | null>()
   const engine = {
     ...{ world, settings, physics, software: false, disposed: false, moving: false },
     canvas: { ...element(), clientWidth: 1600, clientHeight: 900, height: 900 },
@@ -69,12 +70,12 @@ function meeting(vehicle: Settings['vehicle']) {
     lamps: { level: 1 },
     skids: { trace() {} },
     effects: null,
-    reflect() {},
+    reflect: (group: THREE.Object3D, sky: THREE.Texture | null) => void skies.set(group, sky),
     shadedPaint: () => 1,
     coveredHaze: () => 0,
     compileAside: async () => {},
     compileShadows: async () => {},
-    drawInSlices: async () => {},
+    drawInSlices: async (): Promise<unknown> => true,
   }
   let now = 0
   const friends = new Friends(engine as unknown as RoadEngine, () => now)
@@ -116,7 +117,7 @@ function meeting(vehicle: Settings['vehicle']) {
     for (let turn = 0; turn < 2000 && !cars.get(1)?.model; turn++)
       await new Promise((resolve) => setTimeout(resolve, 10))
   }
-  return { friends, wait, seen, stopped, built }
+  return { friends, wait, seen, stopped, built, engine, skies }
 }
 
 test.each(['touring', 'hatchback', 'supercar'] as const)(
@@ -154,6 +155,30 @@ test.each(['touring', 'hatchback', 'supercar'] as const)(
     friends.dispose()
   },
 )
+
+test('a car still being built when the land changes is shown under the new sky', async () => {
+  const files = lateFiles()
+  const { friends, wait, built, engine, skies } = meeting('touring')
+  const [before, after] = [new THREE.Texture(), new THREE.Texture()]
+  engine.scene.environment = before
+  let draw = () => {}
+  let drawing = false
+  engine.drawInSlices = () =>
+    new Promise((done) => {
+      drawing = true
+      draw = () => done(true)
+    })
+  files[0]?.bring()
+  for (let turn = 0; turn < 2000 && !drawing; turn++) await wait(step)
+  expect(drawing).toBe(true)
+  expect([...skies.values()]).toEqual([before])
+  engine.scene.environment = after
+  friends.relight()
+  draw()
+  await built()
+  expect([...skies.values()]).toEqual([after])
+  friends.dispose()
+})
 
 test('a car whose file neither comes nor fails never becomes an unseen wall', async () => {
   lateFiles()
