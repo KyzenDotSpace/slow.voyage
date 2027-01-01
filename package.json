@@ -13,10 +13,10 @@
     "url": "https://github.com/KyzenDotSpace/slow.voyage/issues"
   },
   "scripts": {
-    "dev": "bun run --bun vite --host 0.0.0.0 --port 3002 --strictPort",
+    "dev": "bun run --bun vite --port 3002 --strictPort",
     "rooms": "wrangler dev",
     "build": "bun run --bun vite build && bun scripts/preload-scene.ts && bun scripts/seo.ts && bun scripts/offline.ts && bun scripts/plain-models.ts",
-    "preview": "bun run --bun vite preview --host 0.0.0.0 --port 3002 --strictPort",
+    "preview": "bun run --bun vite preview --port 3002 --strictPort",
     "check": "bun run --bun tsr generate && bun run --bun tsc --noEmit && bun run --bun tsc --project tsconfig.worker.json && bun run --bun tsc --project tsconfig.server.json",
     "lint": "biome check .",
     "format": "biome check --write . && prettier --write lefthook.yml .github/workflows",
@@ -73,7 +73,7 @@
     "prettier": "^3.9.10",
     "sharp": "^0.35.6",
     "typescript": "^7.0.2",
-    "vite": "^8.3.5",
+    "vite": "^8.3.7",
     "wrangler": "4.177.0",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
