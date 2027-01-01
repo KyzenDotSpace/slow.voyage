@@ -74,9 +74,13 @@ export interface Player {
   twin: number
   look: Choices
   current: boolean
+  edition?: number
 }
 
-export const edition = 3
+export const edition = 4
+export const editions = { races: 3, guesses: 4 } as const
+
+export const reaches = (edition: number | undefined, least: number) => (edition ?? 0) >= least
 export const roadFields = ['landscape', 'seed', 'roadMode', 'roadWidth'] as const
 
 type Road = Partial<Record<(typeof roadFields)[number], Choice>>

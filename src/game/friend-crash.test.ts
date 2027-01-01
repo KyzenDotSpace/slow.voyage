@@ -11,6 +11,7 @@ import {
   velocityOf,
 } from './friend-crash'
 import { FriendMotion } from './friend-motion'
+import { FriendPace } from './friend-pace'
 import { random } from './world'
 
 const step = 1 / 120
@@ -93,9 +94,12 @@ function meet(
   seconds = 4,
   luck = 1,
   late = 0,
+  sparing = false,
 ) {
+  const paces = [new FriendPace(null), new FriendPace(null)]
   const drivers = [new Driver(one), new Driver(other)] as const
   const roll = random(luck)
+  const tell = [false, false]
   let sent = -1
   for (let turn = 0; turn < seconds / step; turn++) {
     const now = turn * step
@@ -120,12 +124,13 @@ function meet(
         driver.motion.strike(hit.theirs, now)
         driver.ledger.struck(hit.mine, hit.theirs, now)
       }
-      const due = driver.ledger.due(now)
+      const due = driver.ledger.ready(now, sparing) && driver.ledger.take(now)
       if (due) {
+        tell[index] = true
         const { shock } = readHitFrame(writeHitFrame(1, due).buffer) as { shock: Shock }
         friend.post(now, delay + roll() * jitter, () => {
           const heard = friend.inbox[0]?.at ?? now + delay
-          const rest = friend.ledger.hear(shock, heard)
+          const rest = friend.ledger.hear(shock, heard, sparing)
           if (!rest) return
           friend.feel(rest)
           friend.motion.strike(recoil(rest, friend.mass, driver.mass), heard)
@@ -135,7 +140,7 @@ function meet(
     const [first, second] = drivers
     const real = contactBetween(first.car, second.car)
     first.deepest = Math.max(first.deepest, real?.depth ?? 0)
-    if (now - sent < 1 / 30) continue
+    if (now - sent < 1 / (sparing ? 60 : 30)) continue
     sent = now
     for (const [index, { car }] of drivers.entries()) {
       const friend = drivers[1 - index] as Driver
@@ -152,6 +157,12 @@ function meet(
         ...{ speed: car.speed, lateralSpeed: car.lateralSpeed, yawRate: car.yawRate },
         ...{ accel: 0, steering: 0, rpm: 0, slip: 0, flags: 0 },
       }
+      const pace = paces[index] as FriendPace
+      const gap = Math.hypot(friend.car.x - car.x, friend.car.along - car.along)
+      const due = pace.due(state, gap)
+      if (sparing && !due && !tell[index]) continue
+      tell[index] = false
+      pace.told(state)
       friend.post(now, delay + roll() * jitter, () =>
         friend.motion.receive(state, Math.max(now + delay, friend.inbox[0]?.at ?? 0)),
       )
@@ -221,17 +232,20 @@ for (const [name, [one, other]] of Object.entries(crashes))
     ['a far', 0.15, 0.04],
     ['a bad', 0.28, 0.12],
   ] as const)
-    test(`both drivers feel ${name} over ${link} link`, () => {
-      for (const luck of [1, 2, 3]) {
-        const drivers = meet(one, other, delay, jitter, 4, luck)
-        const [first, second] = drivers
-        expect(first.struck && second.struck).toBe(true)
-        const total = momentum(drivers)
-        const exchanged = Math.max(moved(first) * first.mass, moved(second) * second.mass)
-        expect(Math.hypot(...total) / exchanged).toBeLessThan(0.3)
-        expect(contactBetween(first.car, second.car)?.depth ?? 0).toBeLessThan(0.05)
-      }
-    })
+    test.each([false, true])(
+      `both drivers feel ${name} over ${link} link, sparing: %p`,
+      (sparing) => {
+        for (const luck of [1, 2, 3]) {
+          const drivers = meet(one, other, delay, jitter, 4, luck, 0, sparing)
+          const [first, second] = drivers
+          expect(first.struck && second.struck).toBe(true)
+          const total = momentum(drivers)
+          const exchanged = Math.max(moved(first) * first.mass, moved(second) * second.mass)
+          expect(Math.hypot(...total) / exchanged).toBeLessThan(0.3)
+          expect(contactBetween(first.car, second.car)?.depth ?? 0).toBeLessThan(0.05)
+        }
+      },
+    )
 
 test.each([
   ['into a parked car', kmh(200), 0, 30, 0],
@@ -314,4 +328,33 @@ test('a crash keeps momentum and never adds energy', () => {
 test('a hit on one corner turns the car', () => {
   const [, second] = meet({ x: -0.9, along: 0, speed: 40 }, { along: 25, speed: 10 })
   expect(Math.abs(second.felt.spin)).toBeGreaterThan(0.2)
+})
+
+test('a lasting touch is told at once, then seldom, and ends with the touch', () => {
+  const told = (sparing: boolean) => {
+    const ledger = new CrashLedger()
+    const times: number[] = []
+    for (let n = 0; n < 240; n++) {
+      const now = n * step
+      if (now < 1.3) ledger.struck({ x: 0, s: -0.012, spin: 0 }, { x: 0, s: 0.012, spin: 0 }, now)
+      if (ledger.ready(now, sparing) && ledger.take(now)) times.push(now)
+    }
+    return times
+  }
+  const [dense, spare] = [told(false), told(true)]
+  expect(dense.length).toBeGreaterThan(5)
+  expect(spare.length).toBeLessThanOrEqual(3)
+  expect(spare[0]).toBe(dense[0] as number)
+  expect(spare.every((time) => time < 1.4)).toBe(true)
+})
+
+test('a hard blow never waits for a light one', () => {
+  const ledger = new CrashLedger()
+  const light = { x: 0, s: 0.3, spin: 0 }
+  ledger.struck(light, light, 0)
+  expect(ledger.ready(0, true) && ledger.take(0)).toBeTruthy()
+  ledger.struck(light, light, 0.06)
+  expect(ledger.ready(0.06, true)).toBe(false)
+  ledger.struck({ x: 0, s: 9, spin: 0 }, { x: 0, s: 9, spin: 0 }, 0.07)
+  expect(ledger.ready(0.07, true)).toBe(true)
 })

@@ -1,14 +1,17 @@
 import { type Connection, Server, type WSMessage } from 'partyserver'
-import { carFrameBytes, passFrame, readPassedFrame } from '../src/rooms/car-frame'
-import { hitFrameBytes } from '../src/rooms/hit-frame'
+import { passFrame, readPassedFrame } from '../src/rooms/car-frame'
+import { splitFrames } from '../src/rooms/hit-frame'
 import {
   type Choices,
+  editions,
   type FromRoom,
   type Player,
   type RaceOff,
   type RoomRules,
+  reaches,
   roomClosings,
   roomLimits,
+  roomSizes,
   sameRoad,
   type ToRoom,
   usualRules,
@@ -43,7 +46,7 @@ import {
   withdraw,
 } from './race'
 
-type Seat = Omit<Player, 'current'> & {
+type Seat = Omit<Player, 'current' | 'edition'> & {
   since: number
   turn: number | null
   edition: number
@@ -76,16 +79,16 @@ export interface Env extends Cloudflare.Env {
 }
 
 const seatOf = (link: Link) => link.state as Seat | null
-const player = ({ seat, name, twin, look, turn }: Seat): Player => ({
+const player = ({ seat, name, twin, look, turn, edition }: Seat): Player => ({
   seat,
   name,
   twin,
   look,
   current: turn !== null,
+  edition,
 })
 const unseen = -1
-const firstRacing = 3
-const races = ({ edition }: Pick<Seat, 'edition'>) => edition >= firstRacing
+const races = ({ edition }: Pick<Seat, 'edition'>) => reaches(edition, editions.races)
 
 function withoutRaces(message: FromRoom): FromRoom | null {
   if (message.type === 'race') return null
@@ -160,23 +163,26 @@ export class Room extends Server<Env> {
 
   private pass(link: Link, raw: ArrayBuffer | ArrayBufferView) {
     const seat = seatOf(link)
-    if (!seat || (raw.byteLength !== carFrameBytes && raw.byteLength !== hitFrameBytes)) return
+    if (!seat) return
     if (seat.turn !== null && seat.turn !== this.record?.turn) return
     const frame =
       raw instanceof ArrayBuffer
         ? new Uint8Array(raw)
         : new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength)
-    if (frame.byteLength === carFrameBytes) {
-      const passed = passFrame(seat.seat, frame)
-      const state = readPassedFrame(passed.buffer)?.state
-      if (state) link.setState({ ...seat, ...courseOf(state, Date.now()) })
-      return this.send(passed, link)
+    const parts = splitFrames(frame)
+    if (!parts || parts.hits.length > Math.max(...roomSizes)) return
+    for (const part of parts.hits) {
+      const target = this.seated().find((other) => seatOf(other)?.seat === part[0])
+      if (!target || target === link) continue
+      const hit = part.slice()
+      hit[0] = seat.seat
+      target.send(hit)
     }
-    const target = this.seated().find((other) => seatOf(other)?.seat === frame[0])
-    if (!target || target === link) return
-    const hit = frame.slice()
-    hit[0] = seat.seat
-    target.send(hit)
+    if (!parts.car) return
+    const passed = passFrame(seat.seat, parts.car)
+    const state = readPassedFrame(passed.buffer)?.state
+    if (state) link.setState({ ...seat, ...courseOf(state, Date.now()) })
+    this.send(passed, link)
   }
 
   private answer(link: Link, seat: Seat, message: ToRoom) {

@@ -3451,6 +3451,7 @@ export class RoadEngine {
       elapsed,
       this.carFlags(braking, lamps > 0.05, beam.high > 0.5, garaged),
       time / 1000,
+      this.simulation.accumulator,
     )
     this.race?.frame(time / 1000, this.simulation.accumulator)
     this.travel.set(-Math.sin(p.yaw) * p.speed, 0, -Math.cos(p.yaw) * p.speed)

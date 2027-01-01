@@ -7,6 +7,7 @@ import { uploads } from './upload-desk'
 import { defaults, type Settings, World } from './world'
 
 const page = globalThis as { document?: unknown }
+const hadDocument = 'document' in page
 const { document: held } = page
 
 function paper() {
@@ -32,7 +33,8 @@ beforeAll(() => {
 
 afterAll(async () => {
   await new Promise((settle) => setTimeout(settle, 50))
-  page.document = held
+  if (hadDocument) page.document = held
+  else Reflect.deleteProperty(page, 'document')
   uploads.clear()
 })
 
