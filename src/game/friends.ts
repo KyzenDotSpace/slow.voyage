@@ -563,6 +563,7 @@ export class Friends {
     car.model = model
     car.lamps = lamps
     car.signals = signals
+    engine.reflect(model.group, engine.scene.environment, null)
     finishPaint(model.body, car.settings.color)
     this.group.add(model.group)
     if (engine.software) return

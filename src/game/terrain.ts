@@ -279,6 +279,14 @@ export const tileStreaming = {
   light: { driving: 1, waiting: 3 },
 }
 
+const keptReach = 60
+
+interface KeptSolids {
+  trunks: Map<number, Trunk[]>
+  fences: Map<number, FenceSpan[]>
+  loose: Trunk[]
+}
+
 interface PlacedStones {
   list: Boulder[]
   seats: Map<Boulder, StoneSeat>
@@ -360,6 +368,7 @@ export class Terrain {
   tiles = new Map<number, THREE.Group>()
   trunks = new Map<number, Trunk[]>()
   fences = new Map<number, FenceSpan[]>()
+  private kept: KeptSolids | null = null
   private clutters = new Map<
     number,
     { mesh: THREE.Mesh; wires: THREE.Mesh; rebuild: () => Clutter }
@@ -1553,6 +1562,7 @@ export class Terrain {
       this.farShores.update(x, s, nodes, this.scenery.field.layout.leaf)
     }
     this.stream(performance.now() - opened)
+    if (this.kept && !this.rebuilding && !this.scenery.field.waiting) this.dropSolids()
     this.relight(x, s, time)
     this.foresee(s)
     const settling =
@@ -1786,7 +1796,7 @@ export class Terrain {
   fencesNear(s: number, out: FenceSpan[], reach = 12) {
     const tile = Math.floor(s / groundLayout.tileLength)
     for (let id = tile - 1; id <= tile + 1; id++) {
-      const spans = this.fences.get(id)
+      const spans = this.fences.get(id) ?? this.kept?.fences.get(id)
       if (!spans) continue
       for (const span of spans)
         if (Math.min(span.as, span.bs) - reach < s && Math.max(span.as, span.bs) + reach > s)
@@ -1813,17 +1823,36 @@ export class Terrain {
       }
     }
   }
+  keepSolids(s: number, x: number) {
+    const { kept } = this
+    this.kept = {
+      trunks: new Map([...(kept?.trunks ?? []), ...this.trunks]),
+      fences: new Map([...(kept?.fences ?? []), ...this.fences]),
+      loose: [...(kept?.loose ?? []), ...this.scenery.trunksNear(x, s, keptReach)],
+    }
+  }
+  dropSolids() {
+    this.kept = null
+  }
+  solidsOf(id: number) {
+    return this.trunks.get(id) ?? this.kept?.trunks.get(id)
+  }
+  *groveTrunks(s: number, x: number) {
+    yield* this.scenery.trunksNear(x, s)
+    if (this.kept) yield* this.kept.loose
+  }
   *trunksNear(s: number, x: number) {
     const tile = Math.floor(s / groundLayout.tileLength)
-    for (let id = tile - 1; id <= tile + 1; id++) yield* this.trunks.get(id) ?? []
-    yield* this.scenery.trunksNear(x, s)
+    for (let id = tile - 1; id <= tile + 1; id++) yield* this.solidsOf(id) ?? []
+    yield* this.groveTrunks(s, x)
   }
   trunksAround(s: number, x: number, index: TrunkIndex, out: Trunk[]) {
     const tile = Math.floor(s / groundLayout.tileLength)
     for (let id = tile - 1; id <= tile + 1; id++) {
-      const trunks = this.trunks.get(id)
+      const trunks = this.solidsOf(id)
       if (trunks) index.collect(trunks, x, s, out)
     }
+    if (this.kept) index.collect(this.kept.loose, x, s, out)
     this.scenery.trunksAround(x, s, index.margin, out)
   }
   foresee(s: number) {
