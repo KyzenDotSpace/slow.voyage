@@ -101,7 +101,7 @@ export class MotorcycleModel {
   private rider: THREE.Object3D | null = null
   private riderVisible = true
   private riderLoad = new THREE.Vector2()
-  private helmet = new THREE.Group()
+  helmet = new THREE.Group()
   private riderLook = 0
   private neck = new THREE.Vector3()
   loaded: Promise<boolean>

@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
-import { lineUpRules } from '../server/line-up'
 import {
   addScores,
   finish,
@@ -13,8 +12,21 @@ import {
 } from '../server/race'
 import { writeCarFrame } from '../src/rooms/car-frame'
 import { edition, newRoomCode, roomClosings, roomLimits } from '../src/rooms/protocol'
-import { leaderOf, type Race, type RacePlan, type Score } from '../src/rooms/race'
+import { leaderOf, type Race, type RacePlan } from '../src/rooms/race'
 import { clockSpan } from '../src/rooms/room-clock'
+import {
+  arrive,
+  close,
+  company,
+  cupOfThree,
+  ending,
+  last,
+  plain,
+  seen,
+  started,
+  turnOf,
+  until,
+} from './race-company'
 import { car, Guest } from './room-guest'
 import { roomServer } from './room-server'
 
@@ -26,64 +38,6 @@ beforeAll(async () => {
 }, 25000)
 
 afterAll(() => server.stop())
-
-const last = (guest: Guest) =>
-  guest.heard.filter((message) => message.type === 'race').at(-1) as
-    | { race: Race | null; scores: Score[]; off?: string }
-    | undefined
-
-async function until(what: string, holds: () => boolean, patience = 5000) {
-  const deadline = Date.now() + patience
-  while (!holds()) {
-    if (Date.now() > deadline) throw new Error(`Never came: ${what}`)
-    await Bun.sleep(10)
-  }
-}
-
-const seen = (watcher: Guest, seat: number, s: number) =>
-  until(`the place of seat ${seat}`, () =>
-    watcher.heard.some(
-      (message) => message.type === 'car' && message.seat === seat && message.state.s === s,
-    ),
-  )
-
-async function company(names: readonly string[]) {
-  const code = newRoomCode()
-  const guests: Guest[] = []
-  for (const name of names) {
-    const { guest } = await Guest.enter(code, name, { seed: 1 }, edition)
-    guest.say({ type: 'ready', turn: 0 })
-    guests.push(guest)
-  }
-  const place = (index: number) => 1000 + index * 50
-  for (const [index, guest] of guests.entries()) guest.drive(0, place(index))
-  await Promise.all(
-    guests.map((_, index) => seen(guests[index ? 0 : 1] as Guest, index + 1, place(index))),
-  )
-  return { code, guests, host: guests[0] as Guest }
-}
-
-const plain = { type: 'race', plan: { goal: 2, races: 1, sameCar: false } }
-
-const turnOf = (guest: Guest) => {
-  const call = guest.heard.filter((message) => message.type === 'lineUp').at(-1)
-  return call?.type === 'lineUp' ? call.turn : -1
-}
-
-async function started(guests: readonly Guest[], call: object = plain) {
-  const host = guests[0] as Guest
-  const before = turnOf(host)
-  host.say(call)
-  await until('the call to the grid', () => turnOf(host) > before)
-  for (const guest of guests) guest.say({ type: 'ready', turn: turnOf(host) })
-  await until('the start', () => last(host)?.race?.phase === 'run')
-  await Bun.sleep(lineUpRules.lead.grid)
-  return last(host)?.race as Race
-}
-
-const close = (guests: readonly Guest[]) => {
-  for (const guest of guests) guest.socket.close()
-}
 
 test.concurrent('a race goes from the grid to the finish, with points and a turned grid', async () => {
   const { guests, host } = await company(['asha', 'ben', 'cara'])
@@ -196,16 +150,6 @@ test.concurrent('the last one left can still finish and gets a result', async ()
   close(guests)
 }, 30000)
 
-const ending = async (host: Guest, patience: number) => {
-  const driving = setInterval(() => host.drive(0, 3100), 200)
-  try {
-    await until('the end', () => last(host)?.race?.phase === 'done', patience)
-  } finally {
-    clearInterval(driving)
-  }
-  return last(host)?.race?.runners.map(({ name, place }) => [name, place])
-}
-
 test.concurrent('who leaves in the middle for good does not hold up the end', async () => {
   const { guests, host } = await company(['asha', 'ben', 'cara'])
   await started(guests)
@@ -246,7 +190,7 @@ test.concurrent('two drivers with one name are told apart alike on every page, f
   expect([first.twin, second.twin]).toEqual([0, 1])
   expect(second.seen).toEqual([0])
   expect((await first.guest.hear('joined')).player.twin).toBe(1)
-  first.guest.socket.close()
+  first.guest.socket.close(roomClosings.left)
   await second.guest.hear('left')
   const third = await enter('three')
   expect(third.seen).toEqual([1])
@@ -539,14 +483,6 @@ test.concurrent('a cup adds up its races, everybody in the car of the host', asy
   expect(totals()?.map(([, cup]) => cup)).toEqual([0, 0])
   close(guests)
 }, 45000)
-
-const cupOfThree = { type: 'race', plan: { goal: 2, races: 3, sameCar: false } }
-const arrive = async (guests: readonly Guest[], times: readonly number[], patience?: number) => {
-  await Bun.sleep(100)
-  for (const [index, time] of times.entries()) guests[index]?.say({ type: 'finish', time })
-  await ending(guests[0] as Guest, patience ?? 5000)
-  return last(guests[0] as Guest)?.race?.runners.map(({ name, cup }) => [name, cup])
-}
 
 test.concurrent('when the host leaves in the middle of a cup for good the next one drives it to its end', async () => {
   const { guests, host } = await company(['asha', 'ben', 'cara'])

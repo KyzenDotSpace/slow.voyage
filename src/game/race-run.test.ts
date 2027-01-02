@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { bodyFootprint } from './car-bodies'
 import { crossingsIn } from './crossings'
+import { landscapeIds } from './landscapes'
 import { countAt, gridFront, gridLayout, gridSlot, LineWatch } from './race-run'
 import { roadPoint } from './road'
 import { defaults, World } from './world'
@@ -24,6 +25,25 @@ test('eight cars stand on the grid in two lanes, rows apart, off tunnels and bri
     }
   }
 })
+
+test('ten buses fit on the grid, all of it off tunnels and bridges, in every landscape', () => {
+  const bus = bodyFootprint({ ...defaults, vehicle: 'bus' })
+  for (const landscape of landscapeIds)
+    for (const seed of [3, 41, 918]) {
+      const land = new World({ ...defaults, landscape, seed })
+      for (const from of [0, 1700, 5200, 9100]) {
+        const front = gridFront(land, from)
+        const slots = Array.from({ length: 10 }, (_, index) =>
+          gridSlot(land, front, index, gridLayout.longRow, bus.front),
+        )
+        const tail = Math.min(...slots.map(({ s }) => s)) - bus.rear
+        expect(tail).toBeGreaterThanOrEqual(front - gridLayout.behind)
+        expect(tail).toBeGreaterThanOrEqual(0)
+        expect(crossingsIn(land, tail, front - tail)).toEqual([])
+        for (const slot of slots) expect(slot.s + bus.front).toBeLessThanOrEqual(front)
+      }
+    }
+}, 60000)
 
 test('the time at the line is the moment between two steps, however long a picture takes', () => {
   const line = 1500

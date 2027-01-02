@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { journeyPickers, roomLimits, roomSizes, type ToRoom } from '../src/rooms/protocol'
+import { acceptedSizes, journeyPickers, roomLimits, type ToRoom } from '../src/rooms/protocol'
 import { cupSizes, raceGoals } from '../src/rooms/race'
 
 const choices = z
@@ -10,7 +10,7 @@ const choices = z
   .refine((record) => Object.keys(record).length <= 24)
 const name = z.string().trim().min(1).max(roomLimits.name)
 const rules = z.object({
-  size: z.literal(roomSizes),
+  size: z.literal(acceptedSizes),
   journey: z.enum(journeyPickers),
   open: z.boolean(),
   contact: z.boolean(),
@@ -24,6 +24,7 @@ const message = z.discriminatedUnion('type', [
     name,
     look: choices,
     edition: z.number().int().optional(),
+    rules: rules.optional(),
   }),
   z.object({ type: z.literal('world'), world: choices }),
   z.object({ type: z.literal('look'), name, look: choices }),

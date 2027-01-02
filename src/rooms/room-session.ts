@@ -250,7 +250,14 @@ export class RoomSession {
     this.socket.addEventListener('open', () => {
       this.unanswered = this.askedUntil = 0
       this.returns.opened()
-      this.say({ type: 'hello', world: this.world, name: this.name, look: this.look, edition })
+      this.say({
+        type: 'hello',
+        world: this.world,
+        name: this.name,
+        look: this.look,
+        edition,
+        rules: this.known ? this.rules : undefined,
+      })
     })
     this.socket.addEventListener('message', (event) => {
       this.heardAgain()
@@ -760,6 +767,7 @@ export class RoomSession {
   private follows({ race, scores, off }: Extract<FromRoom, { type: 'race' }>) {
     const before = underway(this.race)
     if (race && this.race && race.phase !== 'grid') this.tellOuts(this.race, race)
+    const called = this.race?.phase === 'grid' ? this.race : null
     this.race = race
     this.scores = scores
     if (before && race?.phase === 'done') {
@@ -768,6 +776,8 @@ export class RoomSession {
       this.holdResult(race)
     }
     if (!before && race?.phase === 'grid') this.tellNews(raceNews(race), newsHold.race)
+    if (called && race?.phase === 'run' && raceNews(called) !== raceNews(race))
+      this.tellNews(raceNews(race), newsHold.race)
     if (off === 'stopped') this.tellNews('The host stopped the race')
     if (off === 'few') this.tellNews('The race is off, too few drivers')
     if (!this.result) this.keepCar()
@@ -924,8 +934,10 @@ export class RoomSession {
   }
 
   private get behind() {
-    const { along } = this
-    return along.length ? Math.max(0, Math.min(...along) - friendLayout.gap) : null
+    const { along, leaders } = this
+    const silent = leaders.filter(({ state }) => !state).length
+    const gaps = silent < leaders.length ? silent + 1 : 1
+    return along.length ? Math.min(...along) - gaps * friendLayout.gap : null
   }
 
   private fetch() {

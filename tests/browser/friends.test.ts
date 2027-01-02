@@ -1,7 +1,17 @@
 import { afterAll, beforeAll, expect } from 'bun:test'
 import type { Page } from 'playwright-core'
-import { newRoomCode, roomHash } from '../../src/rooms/protocol'
+import { defaults, World } from '../../src/game/world'
+import { writeCarFrame } from '../../src/rooms/car-frame'
+import {
+  edition,
+  newRoomCode,
+  readRoomHash,
+  roomClosings,
+  roomHash,
+} from '../../src/rooms/protocol'
+import { clockSpan } from '../../src/rooms/room-clock'
 import { looseLink } from '../loose-link'
+import { car, Guest } from '../room-guest'
 import { roomServer } from '../room-server'
 import { checkAlone, type Run, until } from './harness'
 
@@ -21,7 +31,8 @@ async function company(run: Run, names: readonly string[], sites: readonly strin
     const { page } = session
     await page.addInitScript(
       ([place, name, settings]) => {
-        if (place && name) sessionStorage.setItem(place, crypto.randomUUID())
+        if (place && name && !sessionStorage.getItem(place))
+          sessionStorage.setItem(place, crypto.randomUUID())
         if (name) localStorage.setItem('slow-voyage-name', name)
         if (settings) localStorage.setItem('slow-voyage-settings', settings)
       },
@@ -161,6 +172,104 @@ checkAlone(
       for (const { errors } of run.sessions) expect(errors).toEqual([])
     } finally {
       link.stop()
+    }
+  },
+)
+
+checkAlone(
+  'a reload keeps the seat in a full room, a closed tab frees it soon, leaving frees it at once',
+  180000,
+  async (run) => {
+    const pages = (await company(run, ['Asha', 'Ben'])) as [Page, Page]
+    const [host, friend] = pages
+    const room = readRoomHash(new URL(host.url()).hash) ?? ''
+    Guest.site = server.site
+    const strangers: Guest[] = []
+    const knock = async () => {
+      const guest = await Guest.knock(room, `stranger ${strangers.length}`, {}, edition)
+      strangers.push(guest)
+      return Promise.race([guest.hear('welcome').then(({ seat }) => seat), guest.closed])
+    }
+    const enter = async () => {
+      const from = Date.now()
+      while ((await knock()) === roomClosings.full && Date.now() - from < 40000)
+        await Bun.sleep(500)
+      return (Date.now() - from) / 1000
+    }
+    await host
+      .getByRole('button', { name: 'Drive with friends' })
+      .evaluate((button) => (button as HTMLElement).click())
+    await host.getByRole('button', { name: '2', exact: true }).click()
+    await friend.waitForTimeout(500)
+    const seats = () =>
+      host.evaluate(() => [...Reflect.get(window, 'voyage').friends.cars.keys()] as number[])
+    const before = await seats()
+    run.phase('the reload')
+    const loading = friend.reload()
+    await until(host, 'voyage.friends.cars.size === 0', 10000)
+    expect(await knock()).toBe(roomClosings.full)
+    await loading
+    await until(host, 'voyage.friends.cars.size === 1', 20000)
+    expect(await seats()).toEqual(before)
+    run.phase('the closed tab')
+    await friend.close()
+    const free = await enter()
+    console.log(`free ${free.toFixed(1)} s after the tab was closed`)
+    expect(free).toBeGreaterThan(5)
+    expect(free).toBeLessThan(14)
+    run.phase('leaving')
+    await host.getByRole('button', { name: 'Leave the room' }).click()
+    expect(await enter()).toBeLessThan(2)
+  },
+)
+
+checkAlone(
+  'a friend who opens the link behind a host at 0 m stands on the road below 0 m and drives off',
+  180000,
+  async (run) => {
+    Guest.site = server.site
+    const road = { landscape: 'forest', seed: 918 } as const
+    const code = newRoomCode()
+    const { guest, welcome } = await Guest.enter(code, 'Asha', road, edition)
+    guest.say({ type: 'ready', turn: welcome.turn })
+    const { x, y, yaw } = new World({ ...defaults, ...road }).road(0)
+    const timer = setInterval(() => {
+      const time = (Date.now() % clockSpan) / 1000
+      guest.socket.send(writeCarFrame({ ...car(x - 2, 0), time, y, yaw }))
+    }, 100)
+    try {
+      const session = await run.session({ lowest: true })
+      const { page } = session
+      await page.addInitScript(() => localStorage.setItem('slow-voyage-name', 'Ben'))
+      run.phase('page load')
+      await page.goto(`${server.site}/${roomHash(code)}`)
+      await page.getByRole('button', { name: 'Join the room' }).click()
+      await run.start(session)
+      await until(page, 'voyage.friends?.roadUsers().length === 1')
+      const standing = await page.evaluate(() => {
+        const { physics } = Reflect.get(window, 'voyage')
+        const { wheels } = physics.suspension
+        return {
+          s: physics.s as number,
+          grounded: wheels.every(
+            (wheel: { contact: boolean; onRoad: boolean }) => wheel.contact && wheel.onRoad,
+          ) as boolean,
+        }
+      })
+      expect(Math.abs(standing.s + 14)).toBeLessThan(2)
+      expect(standing.grounded).toBe(true)
+      run.phase('driving off')
+      await page.evaluate(() => {
+        const voyage = Reflect.get(window, 'voyage')
+        const plain = voyage.manualInput.bind(voyage)
+        voyage.manualInput = () => ({ ...plain(), ...voyage.physics.autoInput(20, 2) })
+      })
+      await until(page, 'voyage.physics.s > 40')
+      expect(await page.evaluate(() => Reflect.get(window, 'voyage').physics.hits)).toBe(0)
+      expect(session.errors).toEqual([])
+    } finally {
+      clearInterval(timer)
+      guest.socket.close()
     }
   },
 )

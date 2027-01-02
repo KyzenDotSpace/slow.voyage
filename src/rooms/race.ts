@@ -4,7 +4,14 @@ export const raceGoals = [2, 5, 10, 'knockout', 'farthest'] as const
 export type RaceGoal = (typeof raceGoals)[number]
 export const cupSizes = [1, 3, 5] as const
 export type CupSize = (typeof cupSizes)[number]
-export const raceTimes = { round: 30, farthest: 180, wait: 120, perKilometre: 180 } as const
+export const raceTimes = {
+  round: 30,
+  short: 20,
+  crowd: 7,
+  farthest: 180,
+  wait: 120,
+  perKilometre: 180,
+} as const
 
 export interface RacePlan {
   goal: RaceGoal
@@ -12,7 +19,7 @@ export interface RacePlan {
   sameCar: boolean
 }
 
-export const racePoints = [10, 6, 4, 3, 2, 1, 1, 1] as const
+export const racePoints = [10, 6, 4, 3, 2, 1, 1, 1, 1, 1] as const
 export const placing = { swap: 2, rows: 4 } as const
 
 export interface Runner {

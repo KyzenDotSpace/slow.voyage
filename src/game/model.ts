@@ -21,6 +21,8 @@ export interface VehicleModel {
   lampGlows?: LampGlow[]
   brakeGlow?: number
   lean?: BodyLean
+  helmet?: THREE.Object3D
+  cabinSteering?: THREE.Object3D | undefined
   setExteriorVisible(visible: boolean): void
   setRiderVisible?(visible: boolean): void
   update(

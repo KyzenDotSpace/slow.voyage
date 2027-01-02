@@ -5,6 +5,7 @@ import type { Player } from '../rooms/protocol'
 import { gapWords } from '../rooms/room-words'
 import { bodyFootprint, bodyFor } from './car-bodies'
 import { fitLamps } from './car-lamps'
+import { joinShade } from './car-shade'
 import { dressVehicle } from './coachwork'
 import type { Footprint } from './collision'
 import { contactPatch, contactShade, contactShadow } from './contact-shadow'
@@ -25,6 +26,7 @@ import { FriendPace, paceLaw } from './friend-pace'
 import { type FriendCall, friendMix, sounding } from './friend-sound'
 import { trafficMainBeam } from './high-beam'
 import { Lamps, lampWarm } from './lamps'
+import { browserPacing, inSlices } from './mirror-warmup'
 import { createVehicleModel, positionVehicle, type VehicleModel } from './model'
 import { worldZ } from './origin'
 import { finishPaint, paintFinish } from './paint'
@@ -60,6 +62,7 @@ export const friendLayout = {
   gap: 14,
   lit: 160,
   marked: 90,
+  joining: { ...browserPacing, slice: () => 1 },
   marks: 8,
   mark: 0.42,
   skidding: 0.08,
@@ -558,6 +561,7 @@ export class Friends {
     const model = createVehicleModel(settings, engine.software, !engine.software, true)
     const lamps = new Lamps()
     const signals = new SignalLamps()
+    let shade: ReturnType<typeof joinShade> | null = null
     const dressed = await new Promise<boolean>((resolve) => {
       const waiting =
         !engine.software &&
@@ -577,17 +581,23 @@ export class Friends {
       lamps.setLevel(engine.lamps.level)
       fitLamps(model, settings, lamps, signals)
       model.group.add(lamps.group)
+      const shape = joinShade(model)
+      shade = shape
+      const going = () => car.wanted === wanted && !engine.disposed
+      const shaped = inSlices(shape.jobs, going, friendLayout.joining)
       if (!engine.software)
         await Promise.all([
           engine
             .compileAside(model.group)
             .then(() => engine.drawInSlices(model.group, true, false)),
-          engine.compileShadows(model.group),
+          shaped.then((done) => (done ? engine.compileShadows(shape.group) : undefined)),
         ]).catch(() => {})
+      await shaped
     }
     if (car.wanted !== wanted || engine.disposed) {
       lamps.dispose()
       signals.dispose()
+      shade?.dispose()
       return model.dispose()
     }
     this.drop(car)
@@ -600,10 +610,12 @@ export class Friends {
     engine.reflect(model.group, engine.scene.environment, null)
     finishPaint(model.body, car.settings.color)
     this.group.add(model.group)
-    if (engine.software) return
+    if (engine.software) return shade?.wear()
     this.unmirrored.add(model.group)
     const going = () => car.model === model && !engine.disposed
-    await engine.drawInSlices(model.group, false, true, 'last', going)
+    const mirrored = engine.drawInSlices(model.group, false, true, 'last', going)
+    shade?.wear()
+    await mirrored
     this.unmirrored.delete(model.group)
   }
 
