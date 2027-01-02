@@ -34,4 +34,5 @@ export interface RoadUser {
   speed: number
   halfLength: number
   halfWidth: number
+  readonly rightHandDrive?: boolean
 }

@@ -7,7 +7,7 @@ import { roomServer } from './room-server'
 const port = 8784
 const road = { landscape: 'forest', seed: 918 } as const
 const places = { host: 1172, own: 3204, beside: 40 } as const
-const waits = [1200, 3800] as const
+const own = { every: 20, late: 300, turns: 3 } as const
 let server: Awaited<ReturnType<typeof roomServer>>
 let giveBack = () => {}
 
@@ -27,30 +27,38 @@ const answers = new WeakMap<Page, boolean>()
 interface Visit {
   welcome: number
   waited: number
-  overslept: number
+  late: number
 }
 
-const told = ({ welcome, waited, overslept }: Visit) =>
-  `welcome after ${welcome.toFixed(0)} ms, placed ${waited.toFixed(0)} ms after it, the test's own timers ${overslept.toFixed(0)} ms late`
+const told = ({ welcome, waited, late }: Visit) =>
+  `welcome after ${welcome.toFixed(0)} ms, placed ${waited.toFixed(0)} ms after it, the test's own timer up to ${late.toFixed(0)} ms late`
 
-const unexcused = ({ waited, overslept }: Visit, silent: number) =>
-  silent > waits[0] + waits[1] ? waited - overslept : waited
-
-function ownTimers() {
+function ownTimer() {
+  let last = performance.now()
   let late = 0
-  let due = Number.POSITIVE_INFINITY
-  const start = ([wait, ...after]: readonly number[]) => {
-    due = Number.POSITIVE_INFINITY
-    if (wait === undefined) return
-    due = performance.now() + wait
-    setTimeout(() => {
-      late += performance.now() - due
-      start(after)
-    }, wait)
+  const look = () => {
+    const now = performance.now()
+    late = Math.max(late, now - last - own.every)
+    last = now
   }
-  start(waits)
-  return () => late + Math.max(0, performance.now() - due)
+  const timer = setInterval(look, own.every)
+  return () => {
+    clearInterval(timer)
+    look()
+    return late
+  }
 }
+
+const timed = (name: string, most: number, meet: () => Promise<Visit[]>) =>
+  test.concurrent(name, async () => {
+    for (let turn = 1; turn <= own.turns; turn++) {
+      const visits = await meet()
+      if (visits.some(({ late }) => late > own.late)) continue
+      for (const visited of visits) expect(visited.waited, told(visited)).toBeLessThan(most)
+      return
+    }
+    throw new Error(`NOT MEASURED: own timer over ${own.late} ms late in ${own.turns} meetings`)
+  }, 60000)
 
 function delay(page: Page, trip: number) {
   const socket = Reflect.get(page.session as object, 'socket') as { send: Send }
@@ -76,21 +84,31 @@ async function visit(code: string, page: Page, loading = 0, trip = 0): Promise<V
   if (trip) delay(page, trip)
   const asked = performance.now()
   let welcome = Number.NaN
-  let late = () => 0
+  let lateness = () => 0
   const socket = Reflect.get(session, 'socket') as WebSocket
   socket.addEventListener('message', ({ data }) => {
     if (!Number.isNaN(welcome) || !String(data).includes('"type":"welcome"')) return
     welcome = performance.now() - asked
-    late = ownTimers()
+    lateness = ownTimer()
   })
   const arrival = await session.arrival
   const waited = performance.now() - asked - welcome
-  const overslept = late()
+  const late = lateness()
   answers.set(page, arrival !== null)
   if (arrival && arrival.spot !== null) page.engine.travelTo(arrival.spot)
   if (loading) await Bun.sleep(loading)
   session.attach(page.engine)
-  return { welcome, waited, overslept }
+  return { welcome, waited, late }
+}
+
+const drive = (pages: readonly Page[]) => {
+  const timer = setInterval(() => {
+    for (const page of pages) page.tick()
+  }, 1000 / 60)
+  return () => {
+    clearInterval(timer)
+    for (const page of pages) page.session?.close()
+  }
 }
 
 async function meeting(prepare: (host: Page) => void, started: boolean, pace = 0) {
@@ -98,9 +116,7 @@ async function meeting(prepare: (host: Page) => void, started: boolean, pace = 0
   const host = new Page('Asha', road, 100, places.host, -2)
   const friend = new Page('Ben', road, 100, places.own, -2)
   const pages = [host]
-  const timer = setInterval(() => {
-    for (const page of pages) page.tick()
-  }, 1000 / 60)
+  const close = drive(pages)
   await visit(code, host)
   await Bun.sleep(1500)
   prepare(host)
@@ -108,10 +124,6 @@ async function meeting(prepare: (host: Page) => void, started: boolean, pace = 0
   Object.assign(friend.engine, { started, driven: pace > 0 })
   const visited = await visit(code, friend)
   pages.push(friend)
-  const close = () => {
-    clearInterval(timer)
-    for (const page of pages) page.session?.close()
-  }
   return { host, friend, visited, close }
 }
 
@@ -133,26 +145,29 @@ const apart = (one: Page, other: Page) => Math.abs(one.physics.s - other.physics
 
 for (const seconds of [0, 3, 6, 10])
   for (const started of [false, true])
-    test.concurrent(`a friend ${started ? 'who pressed start' : 'at the start screen'} stands beside a host first heard after ${seconds} s`, async () => {
-      const { host, friend, visited, close } = await meeting(late(seconds), started)
-      const { waited } = visited
-      await Bun.sleep(Math.max(0, seconds * 1000 - waited) + 1500)
-      const gap = apart(host, friend)
-      close()
-      console.log(`${seconds} s, started ${started}: ${told(visited)}, ${gap.toFixed(0)} m apart`)
-      expect(unexcused(visited, seconds * 1000), told(visited)).toBeLessThan(5600)
-      expect(waited, told(visited)).toBeGreaterThan(Math.min(seconds * 1000, 5000) - 500)
-      expect(gap).toBeLessThan(places.beside + 20 * 1.5)
-    }, 30000)
+    timed(
+      `a friend ${started ? 'who pressed start' : 'at the start screen'} stands beside a host first heard after ${seconds} s`,
+      5600,
+      async () => {
+        const { host, friend, visited, close } = await meeting(late(seconds), started)
+        await Bun.sleep(Math.max(0, seconds * 1000 - visited.waited) + 1500)
+        const gap = apart(host, friend)
+        close()
+        console.log(`${seconds} s, started ${started}: ${told(visited)}, ${gap.toFixed(0)} m apart`)
+        expect(gap).toBeLessThan(places.beside + 20 * 1.5)
+        expect(visited.waited, told(visited)).toBeGreaterThan(Math.min(seconds * 1000, 5000) - 500)
+        return [visited]
+      },
+    )
 
-test.concurrent('a host in the background tells the place at once', async () => {
+timed('a host in the background tells the place at once', 1500, async () => {
   const { host, friend, visited, close } = await meeting((page) => page.hide(true), false)
   const gap = apart(host, friend)
   close()
   console.log(`background: ${told(visited)}, ${gap.toFixed(0)} m apart`)
-  expect(visited.waited, told(visited)).toBeLessThan(1500)
   expect(gap).toBeLessThan(places.beside)
-}, 30000)
+  return [visited]
+})
 
 test.concurrent('a car that is already driven is never moved', async () => {
   const { host, friend, visited, close } = await meeting(late(8), true, 25)
@@ -170,16 +185,6 @@ test.concurrent('a car that is already driven is never moved', async () => {
   expect(apart(host, friend)).toBeGreaterThan(1000)
   expect(jump).toBeLessThan(5)
 }, 30000)
-
-const drive = (pages: readonly Page[]) => {
-  const timer = setInterval(() => {
-    for (const page of pages) page.tick()
-  }, 1000 / 60)
-  return () => {
-    clearInterval(timer)
-    for (const page of pages) page.session?.close()
-  }
-}
 
 const parked = (name: string, s: number) => {
   const page = new Page(name, road, 100, s, -2)
@@ -256,38 +261,41 @@ test.concurrent('a car is fetched once and then left where its driver puts it', 
 }, 30000)
 
 for (const loading of [0, 4000, 8000])
-  test.concurrent(`three who come at the same moment stand together, the first one needs ${loading} ms to load`, async () => {
-    const code = newRoomCode()
-    const crew = [
-      parked('Asha', places.host),
-      parked('Ben', places.own),
-      parked('Cara', places.own + 1500),
-    ]
-    for (const page of crew) Object.assign(page.engine, { started: false })
-    const pages: Page[] = []
-    const close = drive(pages)
-    const visits = await Promise.all(
-      crew.map(async (page, index) => {
-        await Bun.sleep(index * 150)
-        const visited = await visit(code, page, index ? 0 : loading)
-        pages.push(page)
-        return visited
-      }),
-    )
-    await Bun.sleep(Math.max(0, loading - 5000) + 3000)
-    const spots = crew.map(({ physics }) => physics.s)
-    const seen = crew.map((page) => page.friends?.roadUsers().length)
-    close()
-    const words = visits.map(told).join('; ')
-    console.log(`three at once, ${loading} ms: ${spots.map(Math.round)}, ${words}`)
-    expect(Math.max(...spots) - Math.min(...spots)).toBeLessThan(places.beside)
-    const [back = 0, middle = 0, front = 0] = [...spots].sort((one, other) => one - other)
-    expect(Math.min(front - middle, middle - back)).toBeGreaterThan(10)
-    expect(seen).toEqual([2, 2, 2])
-    expect(Math.max(...visits.map((visited) => unexcused(visited, loading))), words).toBeLessThan(
-      5600,
-    )
-  }, 30000)
+  timed(
+    `three who come at the same moment stand together, the first one needs ${loading} ms to load`,
+    5600,
+    async () => {
+      const code = newRoomCode()
+      const crew = [
+        parked('Asha', places.host),
+        parked('Ben', places.own),
+        parked('Cara', places.own + 1500),
+      ]
+      for (const page of crew) Object.assign(page.engine, { started: false })
+      const pages: Page[] = []
+      const close = drive(pages)
+      const visits = await Promise.all(
+        crew.map(async (page, index) => {
+          await Bun.sleep(index * 150)
+          const visited = await visit(code, page, index ? 0 : loading)
+          pages.push(page)
+          return visited
+        }),
+      )
+      await Bun.sleep(Math.max(0, loading - 5000) + 3000)
+      const spots = crew.map(({ physics }) => physics.s)
+      const seen = crew.map((page) => page.friends?.roadUsers().length)
+      close()
+      console.log(
+        `three at once, ${loading} ms: ${spots.map(Math.round)}, ${visits.map(told).join('; ')}`,
+      )
+      expect(Math.max(...spots) - Math.min(...spots)).toBeLessThan(places.beside)
+      const [back = 0, middle = 0, front = 0] = [...spots].sort((one, other) => one - other)
+      expect(Math.min(front - middle, middle - back)).toBeGreaterThan(10)
+      expect(seen).toEqual([2, 2, 2])
+      return visits
+    },
+  )
 
 function drivingTime({ physics }: Page) {
   const update = physics.update.bind(physics)
@@ -341,7 +349,7 @@ test.concurrent('nine who come at once stand in a row behind a host at 0 m, who 
   expect(gone).toBeGreaterThan(40)
 }, 30000)
 
-test.concurrent('nobody waits for a driver who left before telling a place', async () => {
+timed('nobody waits for a driver who left before telling a place', 3500, async () => {
   const code = newRoomCode()
   const [host, friend] = [parked('Asha', places.host), parked('Ben', places.own)] as const
   const pages: Page[] = [host]
@@ -353,8 +361,9 @@ test.concurrent('nobody waits for a driver who left before telling a place', asy
   const visited = await visit(code, friend)
   close()
   friend.session?.close()
-  expect(visited.waited, told(visited)).toBeLessThan(3500)
-}, 30000)
+  console.log(`the host left: ${told(visited)}, friend at ${friend.physics.s.toFixed(0)} m`)
+  return [visited]
+})
 
 test.concurrent('who joins between two races of a cup stands on the grid of the next one', async () => {
   const code = newRoomCode()

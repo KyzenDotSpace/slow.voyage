@@ -72,7 +72,8 @@ export const friendLayout = {
 } as const
 
 type CrashBody = TrafficBody & { y: number; yawRate: number }
-type FriendUser = RoadUser & CrashCar & { lane: number; y: number; slot: number; brake: number }
+type FriendUser = RoadUser &
+  CrashCar & { lane: number; y: number; slot: number; brake: number; rightHandDrive?: boolean }
 
 const whole = [1, 1] as const
 const standing = { speed: 0, lateralSpeed: 0, yawRate: 0 } as const
@@ -651,6 +652,7 @@ export class Friends {
     user.yawRate = pose.yawRate
     user.y = pose.y
     user.slot = car.seat
+    user.rightHandDrive = settings.rightHandDrive
     user.brake = car.has('braking') ? 1 : 0
     user.halfWidth = footprint.halfWidth
     user.halfLength = (footprint.front + footprint.rear) / 2
