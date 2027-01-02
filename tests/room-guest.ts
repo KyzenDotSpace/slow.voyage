@@ -1,6 +1,6 @@
 import { type CarState, readPassedFrame, writeCarFrame } from '../src/rooms/car-frame'
 import { readHitFrame, type Shock } from '../src/rooms/hit-frame'
-import type { Choices, FromRoom } from '../src/rooms/protocol'
+import type { Choices, FromRoom, RoomRules } from '../src/rooms/protocol'
 
 export type Heard =
   | FromRoom
@@ -27,7 +27,14 @@ export class Guest {
     )
   }
   static site = ''
-  static async knock(code: string, id: string, world: Choices = {}, edition?: number, name = id) {
+  static async knock(
+    code: string,
+    id: string,
+    world: Choices = {},
+    edition?: number,
+    name = id,
+    rules?: RoomRules,
+  ) {
     const socket = new WebSocket(
       `${Guest.site.replace('http', 'ws')}/rooms/room/${code}?_pk=${id}`,
       {
@@ -39,7 +46,7 @@ export class Guest {
       socket.addEventListener('open', resolve)
       socket.addEventListener('error', reject)
     })
-    guest.say({ type: 'hello', world, name, look: { vehicle: 'touring' }, edition })
+    guest.say({ type: 'hello', world, name, look: { vehicle: 'touring' }, edition, rules })
     return guest
   }
   static async enter(code: string, id: string, world?: Choices, edition?: number, name?: string) {
@@ -54,12 +61,14 @@ export class Guest {
   }
   async hear<T extends Heard['type']>(type: T) {
     const deadline = Date.now() + 5000
-    while (Date.now() < deadline) {
+    let late = false
+    while (true) {
       const index = this.heard.findIndex((message) => message.type === type)
       if (index >= 0) return this.heard.splice(index, 1)[0] as Extract<Heard, { type: T }>
+      if (late) throw new Error(`Never heard ${type}`)
+      late = Date.now() >= deadline
       await Bun.sleep(5)
     }
-    throw new Error(`Never heard ${type}`)
   }
 }
 

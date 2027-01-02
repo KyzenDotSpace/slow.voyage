@@ -46,6 +46,9 @@ export function gridOrder<R extends { id: string; seat: number }>(
   return [...drivers].sort((one, other) => row(one) - row(other))
 }
 
+const roundFor = (drivers: number) =>
+  drivers < raceTimes.crowd ? raceTimes.round : raceTimes.short
+
 export function newRace(
   drivers: readonly { id: string; seat: number; name: string; twin: number }[],
   plan: RacePlan,
@@ -59,7 +62,7 @@ export function newRace(
     plan,
     race: earlier ? earlier.race + 1 : 1,
     car,
-    round: raceTimes.round,
+    round: roundFor(drivers.length),
     cup,
     rounds: 0,
     front,
@@ -111,7 +114,7 @@ export function giveStart(race: RaceRecord, start: number): RaceRecord | null {
   if (race.phase !== 'grid') return race
   const runners = race.runners.filter(({ ready, gone }) => ready || gone !== null)
   if (runners.filter(({ ready }) => ready).length < raceRules.least) return null
-  return { ...race, phase: 'run', start, runners }
+  return { ...race, phase: 'run', start, runners, round: roundFor(runners.length) }
 }
 
 export function finish(race: RaceRecord, id: string, time: number, now: number): RaceRecord {

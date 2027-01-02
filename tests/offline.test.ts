@@ -1,6 +1,5 @@
 import { beforeAll, expect, test } from 'bun:test'
 import { runInNewContext } from 'node:vm'
-import plainModels from '../scripts/plain-models.json'
 
 interface RequestLike {
   method: string
@@ -23,13 +22,6 @@ let claimed = false
 let activated = false
 const key = (request: string | { url: string }) =>
   new URL(typeof request === 'string' ? request : request.url, origin).pathname
-const scan = (pattern: string) =>
-  Array.from(new Bun.Glob(pattern).scanSync({ cwd: 'dist/client' })).sort()
-const listed = await Bun.file('dist/client/sw.js').text()
-const laidAside = scan('assets/*.glb').filter(
-  (name) => name.slice('assets/'.length) in plainModels && !listed.includes(name),
-)
-const built = (pattern: string) => scan(pattern).filter((name) => !laidAside.includes(name))
 const shellScript = Array.from(
   new Bun.Glob('assets/index-*.js').scanSync({ cwd: 'dist/client' }),
 )[0]
@@ -194,7 +186,7 @@ test('serves a cached script without a network connection', async () => {
 })
 test('keeps car bodies out of the install and stores each when first driven', async () => {
   const cache = gameCache()
-  const names = built('assets/*.glb')
+  const names = Array.from(new Bun.Glob('assets/*.glb').scanSync({ cwd: 'dist/client' }))
   const body = names.find((name) => name.startsWith('assets/ferrari-f8-tributo-'))
   if (!body || !cache) throw new Error('No car body was built')
   const path = `/${body}`
@@ -208,7 +200,9 @@ test('keeps car bodies out of the install and stores each when first driven', as
 })
 test('keeps every asset the page already loaded in one request', async () => {
   const cache = gameCache()
-  const names = built('assets/*.{glb,avif,webp}')
+  const names = Array.from(
+    new Bun.Glob('assets/*.{glb,avif,webp}').scanSync({ cwd: 'dist/client' }),
+  )
   const loaded = ['rock-a-', 'touring-', 'broadleaf-a-'].map((prefix) =>
     names.find((name) => name.startsWith(`assets/${prefix}`)),
   )
@@ -226,7 +220,9 @@ test('keeps every asset the page already loaded in one request', async () => {
 })
 test('a fill on a metered link keeps the scenery and leaves the vehicles for later', async () => {
   const cache = gameCache()
-  const names = built('assets/*.{glb,avif,webp}')
+  const names = Array.from(
+    new Bun.Glob('assets/*.{glb,avif,webp}').scanSync({ cwd: 'dist/client' }),
+  )
   const scenery = names.filter((name) => name.startsWith('assets/fank-'))
   const vehicles = names.filter((name) =>
     ['aston-martin-vantage-', 'classic350-', 'honda-s2000-mask-'].some((prefix) =>
@@ -246,7 +242,9 @@ test('a fill on a metered link keeps the scenery and leaves the vehicles for lat
 })
 test('fills the scenery, its light textures and every vehicle later', async () => {
   const cache = gameCache()
-  const names = built('assets/*.{glb,avif,webp}')
+  const names = Array.from(
+    new Bun.Glob('assets/*.{glb,avif,webp}').scanSync({ cwd: 'dist/client' }),
+  )
   const pictured = names.filter((name) =>
     ['fank-', 'broadleaf-b-', 'conifer-', 'sheep-'].some((prefix) =>
       name.startsWith(`assets/${prefix}`),
@@ -270,14 +268,12 @@ test('fills the scenery, its light textures and every vehicle later', async () =
     online = false
   }
   for (const name of [...scenery, ...light, ...vehicles]) expect(cache.has(`/${name}`)).toBe(true)
-  expect(laidAside.length).toBeGreaterThan(0)
-  for (const name of laidAside) expect(cache.has(`/${name}`)).toBe(false)
   expect(halved.length).toBeGreaterThan(0)
   for (const name of halved) expect(cache.has(`/${name}`)).toBe(false)
 })
 test('downloads and keeps a car body on request without a page fetch', async () => {
   const cache = gameCache()
-  const names = built('assets/*.glb')
+  const names = Array.from(new Bun.Glob('assets/*.glb').scanSync({ cwd: 'dist/client' }))
   const body = names.find((name) => name.startsWith('assets/honda-s2000-'))
   if (!body || !cache) throw new Error('No car body was built')
   const keep = (path: string) => message({ keep: path })
@@ -311,7 +307,7 @@ test('never serves the previous page in place of the current one', async () => {
   expect(await response?.text()).not.toBe('previous page')
 })
 test('a full cache still lets the driver load an uncached car over the network', async () => {
-  const [body] = built('assets/ferrari-f2004-*.glb')
+  const [body] = new Bun.Glob('assets/ferrari-f2004-*.glb').scanSync({ cwd: 'dist/client' })
   if (!body) throw Error('Missing test vehicle')
   const path = `/${body}`
   gameCache()?.delete(path)

@@ -2,6 +2,7 @@ import { type Connection, Server, type WSMessage } from 'partyserver'
 import { passFrame, readPassedFrame } from '../src/rooms/car-frame'
 import { splitFrames } from '../src/rooms/hit-frame'
 import {
+  acceptedSizes,
   type Choices,
   editions,
   type FromRoom,
@@ -11,7 +12,6 @@ import {
   reaches,
   roomClosings,
   roomLimits,
-  roomSizes,
   sameRoad,
   type ToRoom,
   usualRules,
@@ -69,6 +69,11 @@ interface RoomRecord {
   last: string[]
 }
 
+interface Held {
+  seat: Seat
+  until: number
+}
+
 interface Pace {
   at: number
   count: number
@@ -118,6 +123,7 @@ export class Room extends Server<Env> {
   static override options = { hibernate: true }
   private paces = new WeakMap<Connection, Pace>()
   private record: RoomRecord | null = null
+  private readonly held = new Map<string, Held>()
 
   override async onStart() {
     const record = await this.ctx.storage.get<RoomRecord>('room')
@@ -147,12 +153,16 @@ export class Room extends Server<Env> {
     if (message && seat) this.answer(link, seat, message)
   }
 
-  override async onClose(link: Link) {
+  override async onClose(link: Link, code: number) {
+    const { away, lost } = roomLimits.heldSeconds
+    if (code !== roomClosings.left) this.hold(link, code === roomClosings.away ? away : lost)
     await this.vacate(link)
   }
 
   override async onError(link: Link | unknown) {
-    if (link && typeof link === 'object' && 'state' in link) await this.vacate(link as Link)
+    if (!link || typeof link !== 'object' || !('state' in link)) return
+    this.hold(link as Link, roomLimits.heldSeconds.lost)
+    await this.vacate(link as Link)
   }
 
   override async onAlarm() {
@@ -170,7 +180,7 @@ export class Room extends Server<Env> {
         ? new Uint8Array(raw)
         : new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength)
     const parts = splitFrames(frame)
-    if (!parts || parts.hits.length > Math.max(...roomSizes)) return
+    if (!parts || parts.hits.length > Math.max(...acceptedSizes)) return
     for (const part of parts.hits) {
       const target = this.seated().find((other) => seatOf(other)?.seat === part[0])
       if (!target || target === link) continue
@@ -371,7 +381,7 @@ export class Room extends Server<Env> {
     const { id } = link
     const { rules, known, removed, ...rest } = this.record ?? {
       world,
-      rules: usualRules,
+      rules: { ...(hello.rules ?? usualRules), open: true },
       founder: id,
       known: [],
       removed: [],
@@ -381,13 +391,16 @@ export class Room extends Server<Env> {
     const seated = this.seated()
     const before = seated.find((other) => other.id === id)
     const others = seated.filter((other) => other.id !== id).flatMap((other) => seatOf(other) ?? [])
-    if (others.length >= rules.size) return link.close(roomClosings.full, 'This room is full')
+    const kept = this.awaited(id, others)
+    if (others.length + kept.length >= rules.size)
+      return link.close(roomClosings.full, 'This room is full')
     if (!rules.open && !known.includes(id))
       return link.close(roomClosings.closed, 'This room is closed')
-    const earlier = before && seatOf(before)
+    const earlier = (before && seatOf(before)) ?? this.held.get(id)?.seat
+    this.held.delete(id)
     before?.setState(null)
     before?.close(roomClosings.moved, 'Opened somewhere else')
-    const taken = new Set(others.map((other) => other.seat))
+    const taken = new Set([...others, ...kept].map((other) => other.seat))
     let free = 1
     while (taken.has(free)) free++
     const seat: Seat = {
@@ -399,7 +412,7 @@ export class Room extends Server<Env> {
       pace: 0,
       at: 0,
       name,
-      twin: earlier?.name === name ? earlier.twin : freeTwin(name, others),
+      twin: earlier?.name === name ? earlier.twin : freeTwin(name, [...others, ...kept]),
       look,
     }
     link.setState(seat)
@@ -441,6 +454,20 @@ export class Room extends Server<Env> {
     }
     if (![...this.getConnections()].some((other) => other !== link))
       await this.ctx.storage.setAlarm(Date.now() + roomLimits.emptyMinutes * 60000)
+  }
+
+  private hold(link: Link, seconds: number) {
+    const seat = seatOf(link)
+    if (seat) this.held.set(link.id, { seat, until: Date.now() + seconds * 1000 })
+  }
+
+  private awaited(id: string, seated: readonly Seat[]) {
+    const now = Date.now()
+    for (const [other, { until }] of this.held) if (until < now) this.held.delete(other)
+    const taken = new Set(seated.map(({ seat }) => seat))
+    return [...this.held].flatMap(([other, { seat }]) =>
+      other === id || taken.has(seat.seat) ? [] : [seat],
+    )
   }
 
   private keep(record: RoomRecord) {

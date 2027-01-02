@@ -7,10 +7,13 @@ export const roomLimits = {
   perSecond: 90,
   atOnce: 450,
   emptyMinutes: 60,
+  heldSeconds: { away: 10, lost: 30 },
   remembered: 64,
 } as const
 
 export const roomClosings = {
+  left: 1000,
+  away: 1001,
   full: 4001,
   flooding: 4002,
   removed: 4003,
@@ -50,10 +53,11 @@ export type Choice = string | number | boolean
 export type Choices = Record<string, Choice>
 
 export const roomSizes = [2, 4, 6, 8] as const
+export const acceptedSizes = [...roomSizes, 10] as const
 export const journeyPickers = ['everyone', 'host'] as const
 
 export interface RoomRules {
-  size: (typeof roomSizes)[number]
+  size: (typeof acceptedSizes)[number]
   journey: (typeof journeyPickers)[number]
   open: boolean
   contact: boolean
@@ -97,7 +101,14 @@ export interface LineUp {
 }
 
 export type ToRoom =
-  | { type: 'hello'; world: Choices; name: string; look: Choices; edition?: number }
+  | {
+      type: 'hello'
+      world: Choices
+      name: string
+      look: Choices
+      edition?: number
+      rules?: RoomRules
+    }
   | { type: 'world'; world: Choices }
   | { type: 'look'; name: string; look: Choices }
   | { type: 'rules'; rules: RoomRules }

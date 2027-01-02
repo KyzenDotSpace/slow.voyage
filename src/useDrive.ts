@@ -392,7 +392,7 @@ export function useDrive() {
     const instance = engine.current
     const standing = room.current?.standing(seat)
     if (!instance || !standing || room.current?.racing) return
-    instance.travelTo(Math.max(0, instance.physics.s + standing.ahead - catchUpGap))
+    instance.travelTo(instance.physics.s + standing.ahead - catchUpGap)
     setPanel(false)
   }
   const fullscreen = () => {

@@ -8,6 +8,7 @@ import { landscapeIds } from '../../src/game/landscapes'
 import { defaults, type Settings } from '../../src/game/world'
 import { productionFixture } from './fixture'
 
+const executablePath = browserExecutable()
 const mostPages = 2
 const desk = { width: 960, height: 540 }
 const small = { width: 568, height: 320 }
@@ -56,7 +57,7 @@ function quietestLane() {
 async function browserOf(lane: Lane) {
   const running = await lane.browser?.catch(() => null)
   if (running?.isConnected()) return running
-  lane.browser = chromium.launch({ executablePath: browserExecutable(), headless: true })
+  lane.browser = chromium.launch({ executablePath, headless: true })
   return lane.browser
 }
 

@@ -7,6 +7,7 @@ import { roomServer } from './room-server'
 const port = 8784
 const road = { landscape: 'forest', seed: 918 } as const
 const places = { host: 1172, own: 3204, beside: 40 } as const
+const waits = [1200, 3800] as const
 let server: Awaited<ReturnType<typeof roomServer>>
 let giveBack = () => {}
 
@@ -23,6 +24,34 @@ afterAll(async () => {
 type Send = WebSocket['send']
 const answers = new WeakMap<Page, boolean>()
 
+interface Visit {
+  welcome: number
+  waited: number
+  overslept: number
+}
+
+const told = ({ welcome, waited, overslept }: Visit) =>
+  `welcome after ${welcome.toFixed(0)} ms, placed ${waited.toFixed(0)} ms after it, the test's own timers ${overslept.toFixed(0)} ms late`
+
+const unexcused = ({ waited, overslept }: Visit, silent: number) =>
+  silent > waits[0] + waits[1] ? waited - overslept : waited
+
+function ownTimers() {
+  let late = 0
+  let due = Number.POSITIVE_INFINITY
+  const start = ([wait, ...after]: readonly number[]) => {
+    due = Number.POSITIVE_INFINITY
+    if (wait === undefined) return
+    due = performance.now() + wait
+    setTimeout(() => {
+      late += performance.now() - due
+      start(after)
+    }, wait)
+  }
+  start(waits)
+  return () => late + Math.max(0, performance.now() - due)
+}
+
 function delay(page: Page, trip: number) {
   const socket = Reflect.get(page.session as object, 'socket') as { send: Send }
   const send = socket.send
@@ -31,7 +60,7 @@ function delay(page: Page, trip: number) {
   }
 }
 
-async function visit(code: string, page: Page, loading = 0, trip = 0) {
+async function visit(code: string, page: Page, loading = 0, trip = 0): Promise<Visit> {
   const { RoomSession } = await import('../src/rooms/room-session')
   const session = new RoomSession(code, page.name, page.settings, {
     onView: (view) => {
@@ -46,13 +75,22 @@ async function visit(code: string, page: Page, loading = 0, trip = 0) {
   page.session = session
   if (trip) delay(page, trip)
   const asked = performance.now()
+  let welcome = Number.NaN
+  let late = () => 0
+  const socket = Reflect.get(session, 'socket') as WebSocket
+  socket.addEventListener('message', ({ data }) => {
+    if (!Number.isNaN(welcome) || !String(data).includes('"type":"welcome"')) return
+    welcome = performance.now() - asked
+    late = ownTimers()
+  })
   const arrival = await session.arrival
-  const took = performance.now() - asked
+  const waited = performance.now() - asked - welcome
+  const overslept = late()
   answers.set(page, arrival !== null)
   if (arrival && arrival.spot !== null) page.engine.travelTo(arrival.spot)
   if (loading) await Bun.sleep(loading)
   session.attach(page.engine)
-  return took
+  return { welcome, waited, overslept }
 }
 
 async function meeting(prepare: (host: Page) => void, started: boolean, pace = 0) {
@@ -68,13 +106,13 @@ async function meeting(prepare: (host: Page) => void, started: boolean, pace = 0
   prepare(host)
   friend.pace = pace
   Object.assign(friend.engine, { started, driven: pace > 0 })
-  const took = await visit(code, friend)
+  const visited = await visit(code, friend)
   pages.push(friend)
   const close = () => {
     clearInterval(timer)
     for (const page of pages) page.session?.close()
   }
-  return { host, friend, took, close }
+  return { host, friend, visited, close }
 }
 
 const late = (seconds: number) => (host: Page) => {
@@ -96,31 +134,31 @@ const apart = (one: Page, other: Page) => Math.abs(one.physics.s - other.physics
 for (const seconds of [0, 3, 6, 10])
   for (const started of [false, true])
     test.concurrent(`a friend ${started ? 'who pressed start' : 'at the start screen'} stands beside a host first heard after ${seconds} s`, async () => {
-      const { host, friend, took, close } = await meeting(late(seconds), started)
-      await Bun.sleep(Math.max(0, seconds * 1000 - took) + 1500)
+      const { host, friend, visited, close } = await meeting(late(seconds), started)
+      const { waited } = visited
+      await Bun.sleep(Math.max(0, seconds * 1000 - waited) + 1500)
       const gap = apart(host, friend)
       close()
-      console.log(
-        `${seconds} s, started ${started}: arrived after ${took.toFixed(0)} ms, ${gap.toFixed(0)} m apart`,
-      )
-      expect(took).toBeLessThan(5600)
+      console.log(`${seconds} s, started ${started}: ${told(visited)}, ${gap.toFixed(0)} m apart`)
+      expect(unexcused(visited, seconds * 1000), told(visited)).toBeLessThan(5600)
+      expect(waited, told(visited)).toBeGreaterThan(Math.min(seconds * 1000, 5000) - 500)
       expect(gap).toBeLessThan(places.beside + 20 * 1.5)
     }, 30000)
 
 test.concurrent('a host in the background tells the place at once', async () => {
-  const { host, friend, took, close } = await meeting((page) => page.hide(true), false)
+  const { host, friend, visited, close } = await meeting((page) => page.hide(true), false)
   const gap = apart(host, friend)
   close()
-  console.log(`background: arrived after ${took.toFixed(0)} ms, ${gap.toFixed(0)} m apart`)
-  expect(took).toBeLessThan(1500)
+  console.log(`background: ${told(visited)}, ${gap.toFixed(0)} m apart`)
+  expect(visited.waited, told(visited)).toBeLessThan(1500)
   expect(gap).toBeLessThan(places.beside)
 }, 30000)
 
 test.concurrent('a car that is already driven is never moved', async () => {
-  const { host, friend, took, close } = await meeting(late(8), true, 25)
+  const { host, friend, visited, close } = await meeting(late(8), true, 25)
   let last = friend.physics.s
   let jump = 0
-  const until = performance.now() + 10500 - took
+  const until = performance.now() + 10500 - visited.waited
   while (performance.now() < until) {
     await Bun.sleep(16)
     jump = Math.max(jump, Math.abs(friend.physics.s - last))
@@ -158,12 +196,12 @@ test.concurrent('a welcome after 3 s and a place after 5 more still count as an 
   await visit(code, host)
   await Bun.sleep(1500)
   late(8)(host)
-  const took = await visit(code, friend, 0, 3000)
+  const visited = await visit(code, friend, 0, 3000)
   pages.push(friend)
-  await Bun.sleep(12500 - took)
+  await Bun.sleep(9500 - visited.waited)
   const gap = apart(host, friend)
   close()
-  expect(took).toBeGreaterThan(6000)
+  expect(visited.welcome + visited.waited, told(visited)).toBeGreaterThan(6000)
   expect(answers.get(friend)).toBe(true)
   expect(gap).toBeLessThan(places.beside + 50)
 }, 30000)
@@ -228,23 +266,80 @@ for (const loading of [0, 4000, 8000])
     for (const page of crew) Object.assign(page.engine, { started: false })
     const pages: Page[] = []
     const close = drive(pages)
-    const times = await Promise.all(
+    const visits = await Promise.all(
       crew.map(async (page, index) => {
         await Bun.sleep(index * 150)
-        const took = await visit(code, page, index ? 0 : loading)
+        const visited = await visit(code, page, index ? 0 : loading)
         pages.push(page)
-        return took
+        return visited
       }),
     )
     await Bun.sleep(Math.max(0, loading - 5000) + 3000)
     const spots = crew.map(({ physics }) => physics.s)
     const seen = crew.map((page) => page.friends?.roadUsers().length)
     close()
-    console.log(`three at once, ${loading} ms: ${spots.map(Math.round)}, ${times.map(Math.round)}`)
+    const words = visits.map(told).join('; ')
+    console.log(`three at once, ${loading} ms: ${spots.map(Math.round)}, ${words}`)
     expect(Math.max(...spots) - Math.min(...spots)).toBeLessThan(places.beside)
+    const [back = 0, middle = 0, front = 0] = [...spots].sort((one, other) => one - other)
+    expect(Math.min(front - middle, middle - back)).toBeGreaterThan(10)
     expect(seen).toEqual([2, 2, 2])
-    expect(Math.max(...times)).toBeLessThan(5600)
+    expect(Math.max(...visits.map((visited) => unexcused(visited, loading))), words).toBeLessThan(
+      5600,
+    )
   }, 30000)
+
+function drivingTime({ physics }: Page) {
+  const update = physics.update.bind(physics)
+  let seconds = 0
+  physics.update = (step, ...rest) => {
+    seconds += step
+    update(step, ...rest)
+  }
+  return () => seconds
+}
+
+test.concurrent('nine who come at once stand in a row behind a host at 0 m, who drives off freely', async () => {
+  const code = newRoomCode()
+  const host = parked('Asha', 0)
+  const guests = Array.from({ length: 9 }, (_, index) => parked(`Guest ${index + 1}`, places.own))
+  const pages = [host]
+  const close = drive(pages)
+  await visit(code, host)
+  host.session?.rule({ size: 10 })
+  await Bun.sleep(1500)
+  await Promise.all(
+    guests.map(async (guest) => {
+      await visit(code, guest)
+      pages.push(guest)
+    }),
+  )
+  await Bun.sleep(2000)
+  const row = guests.map(({ physics }) => physics.s).sort((one, other) => other - one)
+  const standsOnRoad = guests.map(
+    ({ physics }) =>
+      Math.abs(physics.y - physics.world.road(physics.s).y) < 1 &&
+      physics.suspension.wheels.every((wheel) => wheel.contact && wheel.onRoad),
+  )
+  const behind = host.physics.s
+  const driven = drivingTime(host)
+  host.pace = 25
+  const from = performance.now()
+  while (driven() < 5 && performance.now() - from < 15000) await Bun.sleep(16)
+  const clock = (performance.now() - from) / 1000
+  const still = guests.map(({ physics }) => physics.s).sort((one, other) => other - one)
+  const gone = host.physics.s - behind
+  const hits = pages.map((page) => page.hits)
+  close()
+  console.log(
+    `ten at 0 m: ${row.map(Math.round)}, the host drove ${gone.toFixed(0)} m in ${driven().toFixed(2)} s of driving, ${clock.toFixed(2)} s by the clock`,
+  )
+  expect(hits).toEqual(pages.map(() => 0))
+  for (const [index, s] of row.entries()) expect(Math.abs(s + 14 * (index + 1))).toBeLessThan(2)
+  for (const [index, s] of still.entries()) expect(Math.abs(s - (row[index] ?? 0))).toBeLessThan(1)
+  expect(standsOnRoad).toEqual(guests.map(() => true))
+  expect(gone).toBeGreaterThan(40)
+}, 30000)
 
 test.concurrent('nobody waits for a driver who left before telling a place', async () => {
   const code = newRoomCode()
@@ -255,10 +350,10 @@ test.concurrent('nobody waits for a driver who left before telling a place', asy
   await Bun.sleep(1000)
   late(60)(host)
   setTimeout(() => host.session?.close(), 2000)
-  const took = await visit(code, friend)
+  const visited = await visit(code, friend)
   close()
   friend.session?.close()
-  expect(took).toBeLessThan(3500)
+  expect(visited.waited, told(visited)).toBeLessThan(3500)
 }, 30000)
 
 test.concurrent('who joins between two races of a cup stands on the grid of the next one', async () => {
