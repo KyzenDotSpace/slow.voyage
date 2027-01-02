@@ -605,12 +605,16 @@ export class RoomSession {
     for (let turn = 0; turn < clockPace.burst; turn++)
       setTimeout(() => this.ask(), turn * clockPace.gap)
     let turn = 0
+    let young: number = clockPace.young
     this.asking = setInterval(() => {
-      const due = ++turn % (this.players.size ? clockPace.rare : linkWatch.alone) === 0
+      const company = this.players.size > 0
+      const due = ++turn % (company ? clockPace.rare : linkWatch.alone) === 0
+      const drives = company && this.there === this.turn
+      const soon = drives && young > 0 && --young % clockPace.soon === 0
       this.probing ||= due
       this.watchRace()
       if (this.spared) this.keepRace()
-      if (this.watchLink() || due || this.gate?.waiting) this.ask()
+      if (this.watchLink() || due || soon || this.gate?.waiting) this.ask()
     }, clockPace.every)
   }
 

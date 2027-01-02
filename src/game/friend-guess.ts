@@ -29,11 +29,34 @@ export const guessLaw = {
   off: 7,
   loose: 0.5,
   bend: 2,
+  sideways: 9,
 } as const
 
 export const resting = () => Object.fromEntries(poseFields.map((field) => [field, 0])) as FriendPose
 
+const slides = ({ lateralSpeed }: FriendPose) => Math.abs(lateralSpeed) > guessLaw.sideways
+
+function climb(pose: FriendPose, travelled: number) {
+  if (Math.max(Math.abs(pose.pitch), Math.abs(pose.roll)) < tumble.level)
+    pose.y += Math.tan(pose.pitch) * travelled
+}
+
+function slide(pose: FriendPose, seconds: number) {
+  const { yaw, yawRate, speed, lateralSpeed } = pose
+  const turn = yawRate * seconds
+  pose.x += (Math.cos(yaw) * lateralSpeed - Math.sin(yaw) * speed) * seconds
+  pose.s += (Math.cos(yaw) * speed + Math.sin(yaw) * lateralSpeed) * seconds
+  climb(pose, speed * seconds)
+  pose.yaw += turn
+  pose.speed = speed * Math.cos(turn) - lateralSpeed * Math.sin(turn)
+  pose.lateralSpeed = lateralSpeed * Math.cos(turn) + speed * Math.sin(turn)
+}
+
 export function carry(pose: FriendPose, seconds: number) {
+  if (slides(pose)) {
+    slide(pose, seconds)
+    return
+  }
   const { speed, accel } = pose
   const slowing = speed * accel < 0
   const pulled = slowing ? Math.min(seconds, -speed / accel) : seconds
@@ -42,8 +65,7 @@ export function carry(pose: FriendPose, seconds: number) {
   const slid = pose.lateralSpeed * seconds
   pose.x += Math.cos(heading) * slid - Math.sin(heading) * travelled
   pose.s += Math.cos(heading) * travelled + Math.sin(heading) * slid
-  if (Math.max(Math.abs(pose.pitch), Math.abs(pose.roll)) < tumble.level)
-    pose.y += Math.tan(pose.pitch) * travelled
+  climb(pose, travelled)
   pose.yaw += pose.yawRate * seconds
   pose.speed = speed + accel * pulled
 }
@@ -89,7 +111,8 @@ export class FriendGuess {
     this.lean = angleDifference(lean, this.back)
     this.along = s
     this.distance = distance
-    this.onRoad = Math.abs(distance) < guessLaw.off && Math.abs(this.lean) < guessLaw.loose
+    this.onRoad =
+      Math.abs(distance) < guessLaw.off && Math.abs(this.lean) < guessLaw.loose && !slides(pose)
     if (!this.onRoad) return
     this.lift = pose.y - roadLevel(road, distance, world.roadway)
     this.tilt = pose.pitch - this.climb(road.dx, road.dy)

@@ -396,6 +396,28 @@ test.each([false, true])('the guess follows the bend and the hill, turned round:
   }
 })
 
+const spun = [
+  [0, 8.21, 11781.4, 0.167, 31.79, 10.06, 1.62],
+  [0.098, 8.64, 11784.67, 0.343, 29.21, 14.73, 1.87],
+  [0.198, 9.02, 11787.89, 0.542, 25.51, 19.45, 2.08],
+  [0.298, 9.34, 11791.04, 0.758, 20.59, 23.71, 2.23],
+  [0.397, 9.63, 11794.13, 0.947, 15.67, 26.37, 1.52],
+  [0.496, 9.88, 11797.15, 1.053, 12.68, 27.08, 0.67],
+  [0.598, 10.11, 11800.09, 1.068, 12.1, 26.57, -0.29],
+] as const
+
+test('a car that spins on the handbrake is guessed along the way it slides, not along its nose', () => {
+  const world = new World({ ...settings, roadMode: 'winding' })
+  const misses = spun.slice(0, -2).map(([time, x, s, yaw, speed, lateralSpeed, yawRate], n) => {
+    const [later, toX, toS] = spun[n + 2] as (typeof spun)[number]
+    const guess = new FriendGuess(world)
+    guess.set({ ...standingAt(world, s), x, s, yaw, speed, lateralSpeed, yawRate, time })
+    guess.advance(later - time)
+    return Math.hypot(guess.pose.x - toX, guess.pose.s - toS)
+  })
+  expect(Math.max(...misses)).toBeLessThan(0.35)
+})
+
 test('a car heard no more stands still after the reach of the guess', () => {
   const world = new World(settings)
   const guess = new FriendGuess(world)
