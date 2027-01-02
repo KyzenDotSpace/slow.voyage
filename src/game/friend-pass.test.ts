@@ -205,3 +205,122 @@ test.each([
   expect(car.hits).toBe(0)
   expect(seen.longest).toBeLessThan(6)
 })
+
+const lineUp = (count: number): Friend[] =>
+  Array.from({ length: count }, (_, index) => ({ ahead: 14 * (index + 1), offset: 0 }))
+
+test.each([
+  [4, 'forest', 'touring'],
+  [9, 'forest', 'touring'],
+  [9, 'alpine', 'touring'],
+  [9, 'canyon', 'bus'],
+] as const)(
+  'autodrive gets past a row of %d friends who stand 14 m apart, in the %s in a %s',
+  (count, landscape, vehicle) => {
+    const { car, users, seen } = trial(lineUp(count), {
+      settings: { landscape, vehicle },
+      speed: 0,
+      seconds: 60,
+      start: -14 * count,
+      offset: 0,
+    })
+    expect(seen.touches).toBe(0)
+    expect(car.hits).toBe(0)
+    for (const user of users) expect(car.s).toBeGreaterThan(user.s + 10)
+  },
+)
+
+const others = (count: number, different: number[]): Friend[] =>
+  lineUp(count).map((friend, index) => ({ ...friend, rightHandDrive: different.includes(index) }))
+
+test.each([
+  ['everyone', [0, 1, 2, 3, 4]],
+  ['only the last one', [4]],
+] as const)('autodrive waits behind a row when %s drives on the other side', (_, different) => {
+  const { car, users, seen } = trial(others(5, [...different]), {
+    speed: 0,
+    seconds: 60,
+    start: -70,
+    offset: 0,
+  })
+  expect(seen.touches).toBe(0)
+  expect(car.s).toBeLessThan(users[0]?.s ?? 0)
+})
+
+test.each([400, 3000])(
+  'autodrive waits behind a row while a friend from the other side is %d m down the road',
+  (ahead) => {
+    const far: Friend = { ahead, offset: 0, rightHandDrive: true }
+    const { car, users, seen } = trial([...lineUp(5), far], {
+      speed: 0,
+      seconds: 60,
+      start: -70,
+      offset: 0,
+    })
+    expect(seen.touches).toBe(0)
+    expect(car.s).toBeLessThan(users[0]?.s ?? 0)
+  },
+)
+
+test('autodrive waits behind a row when the friend from the other side drives off ahead of it', () => {
+  const friends = others(9, [0])
+  const first = friends[0] as Friend
+  first.move = (friend, time, car) => {
+    if (time < 5) return
+    friend.speed = Math.min(22, friend.speed + 4 * step)
+    const aside = -2 * Math.sign(car.lane) - friend.offset
+    friend.offset += Math.sign(aside) * Math.min(0.7 * step, Math.abs(aside))
+  }
+  const { car, users, seen } = trial(friends, { speed: 0, seconds: 75, start: -126, offset: 0 })
+  expect(seen.touches).toBe(0)
+  expect(car.s).toBeLessThan(users[1]?.s ?? 0)
+})
+
+test('a friend from the other side who appears halfway along the row does not change the pass', () => {
+  const drive = (rightHandDrive: boolean) => {
+    const start = -126
+    const friends = lineUp(9)
+    friends[4] = {
+      ahead: 3000,
+      offset: 0,
+      move: (friend, _, car) => {
+        if (car.s > start + 42) Object.assign(friend, { s: start + 70, rightHandDrive })
+      },
+    }
+    const path: number[][] = []
+    const { car, users, seen } = trial(friends, {
+      speed: 0,
+      seconds: 60,
+      start,
+      offset: 0,
+      watch: ({ car, pilot }) => {
+        if (car.s < 10) path.push([car.x, car.s, car.yaw, car.speed, pilot.overtake.cap])
+      },
+    })
+    expect(seen.touches).toBe(0)
+    for (const user of users) expect(car.s).toBeGreaterThan(user.s + 10)
+    return path
+  }
+  expect(drive(true)).toEqual(drive(false))
+})
+
+test('a bus keeps clear of waiting friends while the one in front of them drives off', () => {
+  const start = 4658
+  const [last, middle, front] = lineUp(3) as [Friend, Friend, Friend]
+  let leaving = false
+  front.move = (friend, _, car) => {
+    leaving ||= car.s > start + 7
+    if (!leaving) return
+    friend.speed = Math.min(8, friend.speed + 2 * step)
+    friend.offset += Math.min(0.7 * step, car.lane - friend.offset)
+  }
+  const { car, users, seen } = trial([last, middle, front], {
+    settings: { landscape: 'desert', vehicle: 'bus', seed: 918 },
+    speed: 0,
+    seconds: 40,
+    start,
+    offset: 0,
+  })
+  expect(seen.touches).toBe(0)
+  for (const user of users.slice(0, 2)) expect(car.s).toBeGreaterThan(user.s + 10)
+})

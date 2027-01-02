@@ -17,6 +17,7 @@ export interface Friend {
   speed?: number
   direction?: 1 | -1
   careful?: boolean
+  rightHandDrive?: boolean
   move?: (friend: RoadUser, time: number, car: CarPhysics) => void
 }
 
@@ -55,13 +56,14 @@ export function trial(
   car.reset(start, offset * car.lane)
   car.speed = speed
   car.yaw += turned
-  const users = friends.map(({ ahead, offset = 1, speed = 0, direction = 1 }) => ({
+  const users = friends.map(({ ahead, offset = 1, speed = 0, direction = 1, rightHandDrive }) => ({
     s: start + ahead,
     offset: offset * car.lane,
     direction,
     speed,
     halfLength: 2.3,
     halfWidth: 0.95,
+    rightHandDrive: rightHandDrive ?? world.settings.rightHandDrive,
   }))
   const field = obstacleField(world)
   const roadside = roadsideField(world)
